@@ -96,9 +96,12 @@
       const fleet = this.scooters(); if (!fleet.length) return [];
       if (j.o.internal) { const best = this.bestOf(this.near(fleet, j.node), j, j.node, -1); return best ? [best] : []; }
       const locked = j.v.state !== 'toGate', out = [];
+      /* A courier will not accept a long detour for our benefit, so gates too far beyond the usual one are ruled out. */
+      const usual = this.w.usualGate(j.o, j.v.edge >= 0 ? this.w.roads.edge(j.v.edge).v : j.v.node), limit = this.courierCost(j, usual).km + this.w.p.maxDetour;
       for (let g = 0; g < this.gates.length; g++) {
         if (locked ? g !== j.gate : !this.w.open(g)) continue;
-        const keep = j.readyEst, c = this.courierCost(j, g), x = this.eta.x(c.raw, this.w.rho(g), g);
+        const keep = j.readyEst, c = this.courierCost(j, g); if (!locked && c.km > limit + 1e-9) continue;
+        const x = this.eta.x(c.raw, this.w.rho(g), g);
         if (!locked) j.readyEst = this.w.t + this.eta.predict(x);
         const over = Math.max(0, this.booked(g, j) + 1 - this.w.p.shelf); j.needRider = over > 0 && j.state !== 'ready';
         const best = this.bestOf(this.near(fleet, this.gates[g].node), j, this.gates[g].node, g);

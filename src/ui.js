@@ -10,7 +10,7 @@
     ['ordersPerMin', 'Peak orders per minute', 0.5, 15, 0.5], ['traffic', 'Background traffic', 0, 1.5, 0.1, v => v < .3 ? 'light' : v < .9 ? 'normal' : v < 1.2 ? 'busy' : 'jammed'],
     ['gateCongestion', 'Gate congestion', 0, 1.2, 0.1, v => Math.round(v * 100) + '%'], ['scooters', 'Campus scooters', 2, 50, 1], ['capacity', 'Orders per scooter', 1, 10, 1],
     ['drivers', 'External couriers available', 20, 600, 20], ['shelf', 'Shelf slots per gate', 0, 30, 1], ['carShare', 'Far recipients who drive', 0, 1, 0.05, v => Math.round(v * 100) + '%'],
-    ['carbonPriority', 'Weight on carbon', 0, 5, 0.5, v => v + 'x']];
+    ['maxDetour', 'Longest courier detour, km', 0, 10, 0.5], ['carbonPriority', 'Weight on carbon', 0, 5, 0.5, v => v + 'x']];
   let params = { ...Engine.DEFAULTS, closed: [], seed: 7 }, sim, playing = true, focusId = null, pinned = false, acc = 0, last = 0, shown = 0;
   const outs = {};
 

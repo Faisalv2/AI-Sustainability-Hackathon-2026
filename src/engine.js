@@ -18,6 +18,7 @@
     carShare: 0.6,            // of recipients too far to walk comfortably, share who drive to the gate
     walkLimit: 400,           // metres (one way) below which everybody walks
     shelf: 12,                // parcels each handover checkpoint can hold; 0 = rider must be present
+    maxDetour: 2,             // km a courier may be sent beyond the usual gate's route
     carbonPriority: 1,        // weight of carbon in the dispatcher's objective
     scooterPower: 'petrol',   // 'petrol' or 'electric'
     dispatch: 'optimiser',    // 'optimiser' or 'simple'

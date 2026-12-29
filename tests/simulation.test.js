@@ -38,3 +38,7 @@ test('settings can change mid-run without losing orders', () => {
 });
 test('the arrival model learns: lower error than drive time alone', () => { const m = run({ minutes: 60 }).b.brain.eta.mae; assert.ok(m.n > 50); assert.ok(m.model < m.raw * 0.6, JSON.stringify(m)); });
 test('nobody driving means no recipient car emissions', () => { const a = run({ carShare: 0 }).a.summary(); assert.equal(a.carTrips, 0); assert.equal(a.co2Student, 0); });
+test('no courier is sent more than the detour limit beyond the usual route when first assigned', () => {
+  const s = run({ ordersPerMin: 12, scooters: 20, drivers: 400 }); let n = 0;
+  for (const e of s.b.brain.events) if (e.type === 'assign') { const usual = e.options.find(o => o.gate === e.usual); if (usual) { n++; assert.ok(e.options[0].courierKm <= usual.courierKm + 2 + 1e-6); } } assert.ok(n > 20);
+});
