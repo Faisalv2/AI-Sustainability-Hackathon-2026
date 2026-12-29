@@ -16,7 +16,9 @@ Where we had to choose, we favoured today's system:
 
 Every road section has a free speed and a capacity. Speed falls in a straight line as the section fills (the Greenshields model), and never drops below 12% of the free speed. A section is filled by background traffic and by the simulated vehicles, counted as 1 for a car and 0.4 for a motorcycle.
 
-Vehicles follow the fastest route to their destination, updated every 30 seconds. At a gate, delay is `12 x r / (1 - r)` seconds, where `r` is how busy the gate is. This has the shape of a simple queue: small when quiet, steep when nearly full.
+Vehicles follow the fastest route to their destination, updated every 30 seconds. At a gate, delay is `12 x r / (1 - r)` seconds, where `r` is how busy the gate is. This has the shape of a simple queue: small when quiet, steep when nearly full. Every vehicle at the gate counts: couriers, recipients' cars and scooters.
+
+Each side of a gate has room for five cars (or the same space in motorcycles). Vehicles that do not fit stand in the road they came by. They take up space there, so traffic behind them slows down and other drivers may choose another way. The space for five cars is our assumption, and it is the same in both systems.
 
 ## The dispatcher
 
@@ -36,9 +38,9 @@ These weights are our judgement, not measured values. The cheapest option wins.
 
 **Re-planning.** Every 20 seconds the dispatcher takes two to four related orders out of the plan and inserts them again. It keeps the change only if the total cost falls by more than 10 seconds. This method is called large-neighbourhood search.
 
-**Learned arrival times.** The simulation gives each gate a hidden security delay. The dispatcher never sees it. A small regression, updated after every handover (recursive least squares), learns to predict arrival from drive time, visible gate load and which gate it is. At a typical peak it cuts the average error from 59 to 17 seconds. This is the only part that is machine learning. It is trained only on simulated handovers.
+**Learned arrival times.** The simulation gives each gate a hidden security delay. The dispatcher never sees it. A small regression, updated after every handover (recursive least squares), learns to predict arrival from drive time, visible gate load and which gate it is. At a typical peak it cuts the average error from 58 to 16 seconds. This is the only part that is machine learning. It is trained only on simulated handovers.
 
-**Forecast.** Exponential smoothing estimates the next few minutes of arrivals and sends idle scooters towards busy gates. In our tests it made no clear difference: the saving is 53% with it and 53% without.
+**Forecast.** Exponential smoothing estimates the next few minutes of arrivals and sends idle scooters towards busy gates. In our tests it made no clear difference: the saving is 53% with it and 52% without.
 
 ## Emissions
 
@@ -71,16 +73,28 @@ Five random runs per row, 60 minutes of orders each. Raw output is in `docs/resu
 |---|---|---|---|---|---|---|
 | 1.5 | 7 | 40% | 48% | 24 min | 43 min | 26 min |
 | 4 | 14 | 41% | 53% | 24 min | 40 min | 24 min |
-| 6 | 20 | 40% | 52% | 24 min | 38 min | 24 min |
-| 10 | 32 | 39% | 53% | 24 min | 39 min | 24 min |
+| 6 | 20 | 40% | 52% | 24 min | 39 min | 24 min |
+| 10 | 32 | 39% | 52% | 24 min | 39 min | 24 min |
 | 15 | 47 | 40% | 54% | 24 min | 39 min | 24 min |
 
 The simple rule uses the navigation gate, batches orders waiting at the same gate, and gives the rest to the scooter with the shortest list.
 
+Traffic at the gates, from the same runs with the optimiser:
+
+| Peak orders per minute | Most cars at one gate, today | Queue delay per visit, today | Coordinated |
+|---|---|---|---|
+| 1.5 | 2 | 7 s | 6 s |
+| 4 | 3 | 9 s | 6 s |
+| 6 | 4 | 13 s | 6 s |
+| 10 | 10 | 30 s | 7 s |
+| 15 | 15 | 52 s | 9 s |
+
+At typical demand about 100 car trips are spread over an hour and six gates, so only a few cars stand at a gate at once. Long queues appear only at higher demand.
+
 ## Where the results are weak
 
-1. **Who drives.** We assume 60% of people more than 400 m from the gate drive. At 20% the saving is about 29%. At 0% it is about 8%. Counting cars at two gates for one lunch hour would replace this guess.
-2. **Fleet size.** With 6 scooters instead of 14, deliveries take about 48 minutes on average, twice as long as today. The saving is still about 48%.
+1. **Who drives.** We assume 60% of people more than 400 m from the gate drive. At 20% the saving is about 30%. At 0% it is about 9%. Counting cars at two gates for one lunch hour would replace this guess.
+2. **Fleet size.** With 6 scooters instead of 14, deliveries take about 49 minutes on average, twice as long as today. The saving is still about 48%.
 3. **Extra demand.** If easier delivery made people order about twice as much, the saving would disappear.
 4. **Only the mapped area counts.** Driving before and after it is not included.
 5. **Costs are not modelled.** Shelves, riders and scooters all cost money.

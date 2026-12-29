@@ -122,10 +122,10 @@
     constructor(kind, params, bg) {
       this.kind = kind; this.p = params; this.roads = new Roads(bg); this.t = 0; this.vehicles = []; this.vid = 0;
       this.jobs = []; this.queue = []; this.freeDrivers = null; this.busyDrivers = 0;
-      this.gate = gates.map((g, i) => ({ i, node: g.node, present: 0, shelf: 0, waiting: 0, peak: 0, served: 0 }));
+      this.gate = gates.map((g, i) => ({ i, node: g.node, present: 0, shelf: 0, waiting: 0, peak: 0, served: 0, line: { ext: [], int: [] }, peakCars: 0 }));
       const cat = () => ({ m: 0, fuel: 0, kwh: 0, idle: 0, trips: 0 });
       this.use = { courier: cat(), student: cat(), scooter: cat() };
-      this.m = { placed: 0, done: 0, internalPlaced: 0, internalDone: 0, carTrips: 0, walkTrips: 0, driverWait: 0, driverServed: 0, recipient: 0, delivery: 0, late: 0, list: [], collect: [], gateDelay: 0, gateVisits: 0, scooterTours: 0, toursOrders: 0, toursMerged: 0 };
+      this.m = { placed: 0, done: 0, internalPlaced: 0, internalDone: 0, carTrips: 0, walkTrips: 0, driverWait: 0, driverServed: 0, recipient: 0, delivery: 0, late: 0, list: [], collect: [], gateDelay: 0, gateVisits: 0, stand: 0, standCars: 0, scooterTours: 0, toursOrders: 0, toursMerged: 0 };
       /* Security check per gate (15 to 75 s). The dispatcher is never told these values; its ETA model has to learn them. */
       this.check = gates.map((g, i) => 15 + 60 * hash01(params.seed + 500, i));
       this.spawnScooters();
@@ -154,12 +154,13 @@
         if (v.edge < 0) {
           if (v.node === v.dest) return true;
           v.edge = this.roads.tree(v.dest, v.net).next[v.node]; v.pos = 0;
+          if (v.gate != null) this.leaveGate(v);
           if (v.edge < 0) throw new Error('No route for ' + v.id + ' from ' + v.node + ' to ' + v.dest);
           this.roads.load[v.edge] += FIX.pcu[v.type];
         }
         const e = E[v.edge], s = this.roads.speed(e) * (v.cat === 'courier' ? v.job.o.style : 1), need = (e.len - v.pos) / s, use = Math.min(need, left), d = use * s;
         v.pos += d; left -= use; u.m += d; this.burn(v, d, use);
-        if (use === need) { this.roads.load[v.edge] -= FIX.pcu[v.type]; v.node = e.v; v.edge = -1; }
+        if (use === need) { this.roads.load[v.edge] -= FIX.pcu[v.type]; v.node = e.v; v.last = v.edge; v.edge = -1; }
       }
       return v.edge < 0 && v.node === v.dest;
     }
@@ -173,8 +174,17 @@
     /* Seconds lost at a gate checkpoint: grows like a queue (rho / (1 - rho)) with background load and vehicles standing there. */
     rho(i) { return Math.min(0.92, 0.6 * this.p.gateCongestion * gates[i].load * trafficProfile(this.t) + 0.35 * this.gate[i].present / FIX.bays); }
     gateDelay(i) { const r = this.rho(i); return 12 * r / (1 - r); }
-    enterGate(v, i) { const g = this.gate[i], d = this.gateDelay(i); g.present += FIX.pcu[v.type]; g.peak = Math.max(g.peak, g.present); v.gate = i; this.m.gateDelay += d; this.m.gateVisits++; return d; }
-    leaveGate(v) { if (v.gate == null) return; const g = this.gate[v.gate]; g.present = Math.max(0, g.present - FIX.pcu[v.type]); v.gate = null; }
+    enterGate(v, i) {
+      const g = this.gate[i], d = this.gateDelay(i); g.present += FIX.pcu[v.type]; g.peak = Math.max(g.peak, g.present); v.gate = i; this.m.gateDelay += d; this.m.gateVisits++;
+      g.line[v.net].push(v); if (v.cat === 'student') g.peakCars = Math.max(g.peakCars, g.line.int.filter(q => q.cat === 'student').length); this.spill(g.line[v.net]); return d;
+    }
+    leaveGate(v) {
+      if (v.gate == null) return; const g = this.gate[v.gate], line = g.line[v.net]; g.present = Math.max(0, g.present - FIX.pcu[v.type]); v.gate = null;
+      line.splice(line.indexOf(v), 1); this.block(v, false); this.spill(line);
+    }
+    /* Half of a gate's bays lie on each side of it. Whoever does not fit stands in the road they came by and takes up space there, so everyone behind them slows down. */
+    spill(line) { let used = 0; for (const v of line) { used += FIX.pcu[v.type]; this.block(v, used > FIX.bays / 2 + 1e-9); } }
+    block(v, on) { if (on === (v.blocks != null)) return; if (on) { if (v.last == null) return; v.blocks = v.last; this.roads.load[v.blocks] += FIX.pcu[v.type]; } else { this.roads.load[v.blocks] -= FIX.pcu[v.type]; v.blocks = null; } }
 
     /* The gate a courier ends up at today: navigation leads to the building's pin, and the courier is stopped at the gate on that route. */
     usualGate(o, from) {
@@ -198,6 +208,7 @@
       for (const j of this.jobs) this.stepJob(j, t, dt);
       const vs = this.vehicles;
       for (let k = 0; k < vs.length; k++) if (vs[k].type === 'scooter') this.stepScooter(vs[k], t, dt); else this.stepVehicle(vs[k], t, dt);
+      for (const g of this.gate) { this.m.stand += (g.line.ext.length + g.line.int.length) * dt; for (const v of g.line.int) if (v.cat === 'student') this.m.standCars += dt; }
       if (t % 5 === 0) { this.jobs = this.jobs.filter(j => j.state !== 'done'); this.vehicles = vs.filter(v => v.state !== 'gone'); }
       this.brain.tick(t);
     }
@@ -273,6 +284,7 @@
       if (s.state !== 'idle') s.busy += dt;
       if (s.state === 'service') { if (t < s.until) return; this.finishStop(s, t); }
       if (!s.plan.length) {
+        this.leaveGate(s);
         if (s.move != null) { s.dest = s.move; s.state = 'reposition'; if (this.move(s, dt)) { s.move = null; s.state = 'idle'; s.idleSince = t; } return; }
         if (s.edge >= 0) { s.dest = E[s.edge].v; this.move(s, dt); return; }
         if (s.state !== 'idle') { s.state = 'idle'; s.idleSince = t; if (s.retire) s.state = 'gone'; } return;
@@ -284,6 +296,7 @@
     serveStop(s, t) {
       const here = s.node, at = gates.findIndex(g => g.node === here), group = []; let wait = false;
       if (!s.tour) { s.tour = { n: 0, ext: 0, int: 0 }; this.use.scooter.trips++; }
+      if (at >= 0 && s.gate == null && s.plan[0].kind === 'P') s.gateLoss = this.enterGate(s, at);   /* a scooter takes up space at the gate until it leaves, like every other vehicle */
       for (const st of s.plan) {
         if (st.node !== here) break;
         if (st.kind === 'P') {
@@ -295,7 +308,7 @@
       }
       if (!group.length) { s.state = 'holding'; if (!s.holdFrom) s.holdFrom = t; if (t - s.holdFrom > 240) { s.holdFrom = 0; this.brain.skip(s, t); } return; }
       s.holdFrom = 0; s.state = 'service'; s.group = group; const arriving = s.lastStop !== here; s.lastStop = here;
-      let d = arriving ? (group[0].kind === 'P' ? 20 : 40) : 0; if (arriving && at >= 0 && group[0].kind === 'P') { d += this.enterGate(s, at); this.leaveGate(s); }
+      let d = arriving ? (group[0].kind === 'P' ? 20 : 40) : 0; d += s.gateLoss || 0; s.gateLoss = 0;
       s.until = t + d + 20 * group.length; group.forEach(st => { st.busy = true; });
     }
     finishStop(s, t) {
@@ -320,7 +333,7 @@
         carTrips: m.carTrips, walkTrips: m.walkTrips, scooterTrips: u.scooter.trips, motorTrips: u.student.trips + u.courier.trips + u.scooter.trips,
         gateWait: m.driverWait / Math.max(1, m.driverServed) / 60, gateDelay: m.gateDelay / Math.max(1, m.gateVisits), recipient: m.recipient / n / 60, delivery: m.delivery / n / 60,
         p90: (sorted[Math.floor(sorted.length * 0.9)] || 0) / 60, utilisation: sc.reduce((a, s) => a + s.busy, 0) / Math.max(1, sc.length * this.t),
-        perTour: m.toursOrders / Math.max(1, m.scooterTours), merged: m.toursMerged, tours: m.scooterTours, peakGate: Math.max(...this.gate.map(g => g.peak))
+        perTour: m.toursOrders / Math.max(1, m.scooterTours), merged: m.toursMerged, tours: m.scooterTours, peakGate: Math.max(...this.gate.map(g => g.peak)), peakCars: Math.max(...this.gate.map(g => g.peakCars)), stand: m.stand / 60, standCars: m.standCars / 60
       };
     }
   }

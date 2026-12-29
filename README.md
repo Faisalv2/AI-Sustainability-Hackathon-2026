@@ -18,7 +18,7 @@ Open `index.html` in Chrome, Edge, Firefox or Safari. There is nothing to instal
 For the tests and experiments you need Node 18 or newer:
 
 ```
-node --test                          # 13 checks, about 20 seconds
+node --test                          # 14 checks, about 20 seconds
 node tools/experiment.js demand 5    # demand levels, 5 random runs each
 node tools/build_results.js          # refresh the Results page from docs/results
 ```
@@ -27,7 +27,7 @@ node tools/build_results.js          # refresh the Results page from docs/result
 
 ## A three-minute demo
 
-1. **Start on Typical.** Point at the orange cars on the left map. There are none on the right.
+1. **Start on Typical.** Point at the orange cars on the left map, and the orange number at a gate when they queue there. There are none on the right. Choose Stress to see the gates overflow.
 2. **Open "Compare the gates"** under Latest decision. It compares the gates for the latest order: courier distance, added scooter distance, arrival time and total cost. Click any line in the Decision log to follow that order on the map.
 3. **Click Gate 1 to close it.** Couriers already on the way are redirected, and the Decision log shows the new plans.
 4. **Press Skip to the end.** The final figure appears once both systems have delivered every order.

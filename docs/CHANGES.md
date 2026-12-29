@@ -11,6 +11,7 @@ Times are Qatar time. Each entry matches a commit in the Git history. The code w
 | 12:06 | Automated tests, fixed orders lost when scooters are withdrawn |
 | 12:10 | Limit on courier detours, all experiments repeated, documentation |
 | 12:30 | Simpler main page after Faisal's review: details moved behind toggles, motorbike and scooter icons, Nebulium logo and colours |
+| 12:50 | Traffic at the gates after Faisal's review: standing vehicles slow the approach road, car queues and congestion shown on both maps, all experiments repeated |
 
 ## Mistakes the AI made, and how they were fixed
 
@@ -26,6 +27,8 @@ Times are Qatar time. Each entry matches a commit in the Git history. The code w
 
 **6. A silly detour.** In the stress test, the dispatcher had a courier drive 11.6 km in and out to use the upper west gate, when Gate 1 needed only 2.4 km. It had correctly minimised the cost we gave it, but no courier would agree. We added a limit of 2 km beyond the usual route. In the same stress run, courier distance went from 337 km more than today to 343 km less, and the saving rose from 47% to 53%. All results were then recalculated.
 
+**7. Gate traffic that was missing.** Faisal noticed that the prototype did not show the traffic caused by cars collecting orders. Those cars did add to the delay at the gate, but once they stopped they took up no space on the road, and the map mostly hid them behind waiting couriers. Campus scooters also left the gate count at once, which slightly favoured our idea. Now every vehicle counts until it leaves, and those that do not fit at the gate slow the road behind them. The rule is the same in both systems. The saving at a typical peak stayed at 53%. In the stress test, today's queue delay is 52 seconds per visit against 9 with coordination.
+
 ## Tested and reported as it is
 
-Sending idle scooters to busy gates by forecast made no clear difference (53% with and without). We kept it and say so on the Results page.
+Sending idle scooters to busy gates by forecast made no clear difference (53% with it, 52% without). We kept it and say so on the Results page.

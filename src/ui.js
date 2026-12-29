@@ -24,7 +24,8 @@
     for (const [id, key] of [['dispatch', 'dispatch'], ['power', 'scooterPower']]) $(id).querySelectorAll('button').forEach(b => { b.onclick = () => { params[key] = b.dataset.v; restart(); }; });
     C.gates.forEach(g => { const l = el('label'), i = el('input'); i.type = 'checkbox'; i.id = 'g-' + g.id; i.onchange = () => toggleGate(g.id); l.append(i, el('span', g.name)); $('gates').append(l); });
     for (const [k, t] of [['courier', 'Outside courier'], ['student', "Recipient's car"], ['walker', 'On foot or shuttle'], ['scooter', 'Campus scooter and its load']]) { const s = el('span', t); s.prepend(Icons.element(k, 32)); $('legend').append(s); }
-    const gl = el('span', 'Waiting at the gate (click to close it)'); gl.prepend(el('span', '3', 'gate')); $('legend').append(gl);
+    const gl = el('span', 'Couriers or parcels at the gate (click to close it)'); gl.prepend(el('span', '3', 'gate')); $('legend').append(gl);
+    const gc = el('span', 'Cars queuing to collect'); gc.prepend(el('span', '2', 'gate cars')); $('legend').append(gc); const rd = el('span', 'Road slowed, then jammed'); rd.prepend(el('span', null, 'jam')); $('legend').append(rd);
     $('adjust').onclick = () => { const s = $('settings'); s.hidden = !s.hidden; $('adjust').setAttribute('aria-expanded', !s.hidden); };
     $('codes').onchange = ev => { mapA.codes = mapB.codes = ev.target.checked; };
     $('play').onclick = () => { if (sim.finished) restart(); else { playing = !playing; $('play').textContent = playing ? 'Pause' : 'Play'; } };
@@ -47,16 +48,18 @@
   const time = t => { const m = 690 + Math.floor(t / 60); return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
   const f0 = v => Math.round(v).toLocaleString('en'), f1 = v => v.toFixed(1), pct = v => Math.round(v * 100) + '%';
 
+  const standing = w => w.gate.reduce((n, g) => n + g.line.ext.length + g.line.int.length, 0);
   function score() {
     const a = sim.a.summary(), b = sim.b.summary(), max = Math.max(a.co2, b.co2, 0.001), box = $('co2bars'); box.textContent = '';
     for (const [n, r, col] of [['Today', a, '--courier'], ['Coordinated', b, '--teal']]) { const d = el('div', null, 'bar'), t = el('div', null, 'track'), i = el('i'); i.style.width = 100 * r.co2 / max + '%'; i.style.background = 'var(' + col + ')'; t.append(i); d.append(el('span', n), t, el('b', f0(r.co2) + ' kg')); box.append(d); }
     const h = $('headline'), cut = Math.round(100 * (1 - b.co2 / Math.max(a.co2, 1e-9))); h.textContent = ''; h.append(el('strong', Math.abs(cut) + '%', cut < 0 ? 'more-co2' : ''), el('b', cut >= 0 ? 'less CO2' : 'more CO2'), sim.finished ? 'Final, after all ' + a.placed + ' orders. Simulated demand.' : 'Running total. Simulated demand.');
     const k = $('kpis'); k.textContent = '';
-    for (const [n, x, y, unit] of [["Recipients' car trips", f0(a.carTrips), f0(b.carTrips), ''], ["Recipient's own time", a.done && f0(a.recipient), b.done && f0(b.recipient), 'min'], ['Courier wait at gate', f1(a.gateWait), f1(b.gateWait), 'min'], ['Order to hand', a.done && f0(a.delivery), b.done && f0(b.delivery), 'min']]) {
+    for (const [n, x, y, unit] of [["Recipients' car trips", f0(a.carTrips), f0(b.carTrips), ''], ["Recipient's own time", a.done && f0(a.recipient), b.done && f0(b.recipient), 'min'], ['Courier wait at gate', f1(a.gateWait), f1(b.gateWait), 'min'], ['Vehicles at the gates now', String(standing(sim.a)), String(standing(sim.b)), ''], ['Order to hand', a.done && f0(a.delivery), b.done && f0(b.delivery), 'min']]) {
       const d = el('div', null, 'kpi'), v = el('div'); if (x === 0 || y === 0) v.append(el('small', 'none delivered yet')); else v.append(el('span', x, 'a'), el('span', 'to', 'to'), el('span', y, 'b'), el('small', unit ? ' ' + unit : '')); d.append(el('span', n), v); k.append(d); }
     const kg = v => f1(v), rows = [
       ['CO2 from couriers, kg', a.co2Courier, b.co2Courier, kg, -1], ["CO2 from recipients' cars, kg", a.co2Student, b.co2Student, kg, -1], ['CO2 from campus scooters, kg', a.co2Scooter, b.co2Scooter, kg, -1], ['Fuel, litres', a.fuel, b.fuel, f1, -1],
       ['All vehicle distance, km', a.km, b.km, f0, -1], ['Courier distance, km', a.kmCourier, b.kmCourier, f0, -1], ['Campus scooter distance, km', a.kmScooter, b.kmScooter, f0, -1],
+      ['Most cars at one gate at once', a.peakCars, b.peakCars, f0, -1], ['Queue delay per gate visit, s', a.gateDelay, b.gateDelay, f0, -1], ['Vehicle-minutes standing at gates', a.stand, b.stand, f0, -1],
       ['Orders delivered', a.done, b.done, f0, 0], ['Orders in progress', a.pending, b.pending, f0, 0], ['Scooter time in use', a.utilisation, b.utilisation, pct, 0], ['Orders per scooter round', a.perTour, b.perTour, f1, 1]];
     const tb = $('table').tBodies[0]; tb.textContent = '';
     for (const [n, x, y, f, dir] of rows) { const tr = el('tr'), d = y - x, c = el('td', f === pct ? (d >= 0 ? '+' : '-') + Math.round(Math.abs(d) * 100) + ' pts' : f(x) === f(y) ? 'same' : (d >= 0 ? '+' : '-') + f(Math.abs(d))); if (dir && f(x) !== f(y)) c.className = d * dir > 0 ? 'better' : 'worse'; tr.append(el('td', n), el('td', f(x)), el('td', f(y)), c); tb.append(tr); }

@@ -42,3 +42,15 @@ test('no courier is sent more than the detour limit beyond the usual route when 
   const s = run({ ordersPerMin: 12, scooters: 20, drivers: 400 }); let n = 0;
   for (const e of s.b.brain.events) if (e.type === 'assign') { const usual = e.options.find(o => o.gate === e.usual); if (usual) { n++; assert.ok(e.options[0].courierKm <= usual.courierKm + 2 + 1e-6); } } assert.ok(n > 20);
 });
+test('vehicles that do not fit at a gate stand in the approach road and slow it, in both worlds', () => {
+  let spilled = 0; const s = new Simulation({ minutes: 30, ordersPerMin: 15, scooters: 47, drivers: 600 });
+  while (!s.finished) {
+    s.step();
+    for (const w of [s.a, s.b]) {
+      const sum = new Map(); for (const v of w.vehicles) { if (v.edge >= 0) sum.set(v.edge, (sum.get(v.edge) || 0) + FIX.pcu[v.type]); if (v.blocks != null) { if (w === s.a) spilled++; sum.set(v.blocks, (sum.get(v.blocks) || 0) + FIX.pcu[v.type]); } }
+      if (s.t % 60 === 0) for (const [e, x] of sum) near(w.roads.load[e], x, 1e-6, 'load on road ' + e);
+      for (const g of w.gate) for (const side of ['ext', 'int']) { let used = 0; for (const v of g.line[side]) { used += FIX.pcu[v.type]; if (v.last != null) assert.equal(v.blocks != null, used > FIX.bays / 2 + 1e-9); } }
+    }
+  }
+  assert.ok(spilled > 0, 'a stress run should overflow a gate'); near(s.a.roads.load.reduce((a, b) => a + Math.abs(b), 0), 0, 1e-6, 'load at the end');
+});
