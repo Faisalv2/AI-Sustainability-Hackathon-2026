@@ -7,10 +7,11 @@
   /* Objective weights: everything is converted to "equivalent seconds" so options can be added up. */
   const W = { scooterSec: 0.6, courierSec: 0.6, orderSec: 0.25, lateSec: 2, gram: 0.5, shelfOver: 90, hour: 3600 };
 
-  /* Recursive least squares: updates its four weights after every observed arrival, forgetting old data slowly. */
+  /* Recursive least squares: updates its weights after every observed arrival, forgetting old data slowly.
+     Inputs: drive time at current speeds, visible gate load, and one switch per gate, so it can learn each gate's hidden delay. */
   class EtaModel {
-    constructor() { this.w = [30, 300, 0, 0]; this.P = [[400, 0, 0, 0], [0, 400, 0, 0], [0, 0, 400, 0], [0, 0, 0, 400]]; this.n = 0; this.errRaw = 0; this.errModel = 0; this.recent = []; }
-    x(raw, rho, traffic) { return [1, raw / 300, rho / (1 - rho), traffic]; }
+    constructor(gates) { this.gates = gates; const n = 2 + gates; this.w = Array(n).fill(0); this.w[0] = 300; for (let i = 2; i < n; i++) this.w[i] = 30; this.P = this.w.map((_, i) => this.w.map((_, j) => i === j ? 400 : 0)); this.n = 0; this.errRaw = 0; this.errModel = 0; this.recent = []; }
+    x(raw, rho, g) { const x = Array(2 + this.gates).fill(0); x[0] = raw / 300; x[1] = rho / (1 - rho); x[2 + g] = 1; return x; }
     predict(x) { return Math.max(20, x.reduce((a, v, i) => a + v * this.w[i], 0)); }
     learn(x, actual, raw) {
       const before = this.predict(x); this.n++; this.errRaw += Math.abs(actual - raw - 30); this.errModel += Math.abs(actual - before);
@@ -33,7 +34,7 @@
 
   class Dispatcher {
     constructor(world, ctx) {
-      this.w = world; Object.assign(this, ctx); this.eta = new EtaModel(); this.forecast = new Forecast(ctx.gates.length); this.events = [];
+      this.w = world; Object.assign(this, ctx); this.eta = new EtaModel(ctx.gates.length); this.forecast = new Forecast(ctx.gates.length); this.events = [];
       this.stats = { gateChanged: 0, decisions: 0, joined: 0, replans: 0, improvements: 0, gateSwitches: 0, repositions: 0 };
     }
     log(e) { e.t = this.w.t; this.events.push(e); if (this.events.length > 400) this.events.shift(); }
@@ -82,7 +83,7 @@
     courierCost(j, g) {
       const w = this.w, v = j.v, IN = w.roads.tree(this.gates[g].node, 'ext'), OUT = w.roads.tree(this.zones[j.o.zone].outNode, 'ext'), F = this.FIX;
       let from = v.node, extra = 0, em = 0; if (v.edge >= 0) { const e = w.roads.edge(v.edge); from = e.v; extra = (e.len - v.pos) / w.roads.speed(e); em = e.len - v.pos; }
-      const raw = IN.time[from] + extra, gn = this.gates[g].node, sec = raw + OUT.time[gn] + w.gateDelay(g), m = IN.dist[from] + em + OUT.dist[gn], car = j.o.vehicle === 'car';
+      const raw = IN.time[from] + extra, gn = this.gates[g].node, sec = OUT.time[gn] + (w.p.dispatch === 'simple' ? raw + 30 : this.eta.predict(this.eta.x(raw, w.rho(g), g))), m = IN.dist[from] + em + OUT.dist[gn], car = j.o.vehicle === 'car';
       const grams = m * (car ? F.moveCar : F.moveMoto) * F.petrolKg + sec * (car ? F.idleCar : F.idleMoto) * F.petrolKg / 3.6;
       return { raw, sec, km: m / 1000, cost: W.courierSec * sec + W.gram * w.p.carbonPriority * grams };
     }
@@ -97,7 +98,7 @@
       const locked = j.v.state !== 'toGate', out = [];
       for (let g = 0; g < this.gates.length; g++) {
         if (locked ? g !== j.gate : !this.w.open(g)) continue;
-        const keep = j.readyEst, c = this.courierCost(j, g), x = this.eta.x(c.raw, this.w.rho(g), this.w.p.traffic);
+        const keep = j.readyEst, c = this.courierCost(j, g), x = this.eta.x(c.raw, this.w.rho(g), g);
         if (!locked) j.readyEst = this.w.t + this.eta.predict(x);
         const over = Math.max(0, this.booked(g, j) + 1 - this.w.p.shelf); j.needRider = over > 0 && j.state !== 'ready';
         const best = this.bestOf(this.near(fleet, this.gates[g].node), j, this.gates[g].node, g);
@@ -147,7 +148,7 @@
     tick(t) {
       const w = this.w; if (t % 60 === 0) this.forecast.minute();
       if (t % 20 === 0) {
-        for (const j of w.jobs) if (!j.o.internal && w.kind !== 'conventional' && j.state === 'inbound' && j.v.state === 'toGate') { const c = this.courierCost(j, j.gate); j.readyEst = t + (w.p.dispatch === 'simple' ? c.raw + 30 : this.eta.predict(this.eta.x(c.raw, w.rho(j.gate), w.p.traffic))); }
+        for (const j of w.jobs) if (!j.o.internal && w.kind !== 'conventional' && j.state === 'inbound' && j.v.state === 'toGate') { const c = this.courierCost(j, j.gate); j.readyEst = t + (w.p.dispatch === 'simple' ? c.raw + 30 : this.eta.predict(this.eta.x(c.raw, w.rho(j.gate), j.gate))); }
           else if (!j.o.internal && w.kind !== 'conventional' && (j.state === 'atGate' || j.state === 'inbound') && t > j.readyEst) j.readyEst = t + 20;
         if (w.kind === 'conventional' || w.p.dispatch === 'optimiser') this.improve(t);
       }

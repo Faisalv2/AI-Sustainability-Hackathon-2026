@@ -30,7 +30,8 @@
     petrolKg: 2.348,                      // kg CO2 per litre burnt
     idleShareCar: 0.7, idleShareMoto: 0.3,// share of waiting time with the engine on
     courierCarShare: 0.2,
-    detour: 1.3, bays: 10, handover: 40, drop: 30, park: 90, notify: 180,
+    detour: 1.3, bays: 10, handover: 40, drop: 30, park: 90,
+    shuttleFrom: 1000, shuttlePace: 2.8,  // non-drivers further than this ride the campus shuttle; no emissions charged for it
     pcu: { car: 1, moto: 0.4, scooter: 0.4 }
   };
 
@@ -102,7 +103,8 @@
       } else {
         o.zone = zones.indexOf(pick(r(), zones)); o.prep = 300 + 360 * r(); o.back = 240 + 240 * r();
         o.brand = ['Talabat', 'Snoonu', 'Rafeeq'][Math.floor(r() * 3)];
-        o.vehicle = r() < FIX.courierCarShare ? 'car' : 'moto'; o.uCar = r(); o.react = 30 + 150 * r(); o.pace = 1.1 + 0.4 * r();
+        o.vehicle = r() < FIX.courierCarShare ? 'car' : 'moto'; o.uCar = r(); o.react = 150 * r(); o.pace = 1.1 + 0.4 * r();
+        o.style = 0.85 + 0.25 * r(); o.check = 0.6 + 0.8 * r();
       }
       return o;
     }
@@ -123,6 +125,8 @@
       const cat = () => ({ m: 0, fuel: 0, kwh: 0, idle: 0, trips: 0 });
       this.use = { courier: cat(), student: cat(), scooter: cat() };
       this.m = { placed: 0, done: 0, internalPlaced: 0, internalDone: 0, carTrips: 0, walkTrips: 0, driverWait: 0, driverServed: 0, recipient: 0, delivery: 0, late: 0, list: [], collect: [], gateDelay: 0, gateVisits: 0, scooterTours: 0, toursOrders: 0, toursMerged: 0 };
+      /* Security check per gate (15 to 75 s). The dispatcher is never told these values; its ETA model has to learn them. */
+      this.check = gates.map((g, i) => 15 + 60 * hash01(params.seed + 500, i));
       this.spawnScooters();
       this.brain = new Dispatch.Dispatcher(this, { gates, buildings, zones, FIX, rng: rng(mix(params.seed, 77)) });
     }
@@ -152,7 +156,7 @@
           if (v.edge < 0) throw new Error('No route for ' + v.id + ' from ' + v.node + ' to ' + v.dest);
           this.roads.load[v.edge] += FIX.pcu[v.type];
         }
-        const e = E[v.edge], s = this.roads.speed(e), need = (e.len - v.pos) / s, use = Math.min(need, left), d = use * s;
+        const e = E[v.edge], s = this.roads.speed(e) * (v.cat === 'courier' ? v.job.o.style : 1), need = (e.len - v.pos) / s, use = Math.min(need, left), d = use * s;
         v.pos += d; left -= use; u.m += d; this.burn(v, d, use);
         if (use === need) { this.roads.load[v.edge] -= FIX.pcu[v.type]; v.node = e.v; v.edge = -1; }
       }
@@ -209,15 +213,21 @@
       if (this.kind !== 'conventional') return;
       /* Gate closed while on the way: everyone involved is redirected. */
       if (j.v.state === 'toGate' && !this.open(j.gate)) { const g = this.usualGate(o, j.v.edge >= 0 ? E[j.v.edge].v : j.v.node); if (g >= 0) { j.gate = g; j.v.dest = gates[g].node; if (j.car && j.car.state === 'toGate') j.car.dest = gates[g].node; if (j.walk && j.walk.phase === 'out') j.walk.total = this.walkMetres(o.b, g); } }
-      if (!j.notified && (j.v.state !== 'toGate' || this.roads.tree(gates[j.gate].node, 'ext').time[j.v.node] < FIX.notify)) { j.notified = t; }
-      if (j.notified && !j.left && t >= j.notified + o.react) {
-        j.left = t; const w = this.walkMetres(o.b, j.gate);
-        if (w > this.p.walkLimit && o.uCar < this.p.carShare) { j.mode = 'car'; this.m.carTrips++; j.carAt = t + FIX.park; }
-        else { j.mode = 'walk'; this.m.walkTrips++; j.walk = { phase: 'out', done: 0, total: w }; }
+      /* The recipient follows the live tracker and aims to reach the gate together with the courier, plus a personal reaction delay. */
+      if (!j.left) {
+        const w = this.walkMetres(o.b, j.gate), drives = w > this.p.walkLimit && o.uCar < this.p.carShare, pace = w > FIX.shuttleFrom ? FIX.shuttlePace : o.pace;
+        const own = drives ? FIX.park + this.roads.tree(gates[j.gate].node, 'int').time[buildings[o.b].node] : w / pace;
+        const eta = j.v.state === 'toGate' ? this.roads.tree(gates[j.gate].node, 'ext').time[j.v.node] : 0;
+        if (!j.notified && eta <= own) j.notified = t;
+        if (j.notified && t >= j.notified + o.react) {
+          j.left = t;
+          if (drives) { j.mode = 'car'; this.m.carTrips++; j.carAt = t + FIX.park; }
+          else { j.mode = 'walk'; this.m.walkTrips++; j.walk = { phase: 'out', done: 0, total: w, pace }; }
+        }
       }
       if (j.carAt && t >= j.carAt) { j.carAt = 0; j.car = this.vehicle('car', 'student', 'int', buildings[o.b].node, gates[j.gate].node, j, 'toGate'); }
-      if (j.walk && j.walk.phase === 'out') { j.walk.done += o.pace * dt; if (j.walk.done >= j.walk.total) { j.walk.phase = 'wait'; j.here = true; } }
-      if (j.walk && j.walk.phase === 'back') { j.walk.done -= o.pace * dt; if (j.walk.done <= 0) this.complete(j, t); }
+      if (j.walk && j.walk.phase === 'out') { j.walk.done += j.walk.pace * dt; if (j.walk.done >= j.walk.total) { j.walk.phase = 'wait'; j.here = true; } }
+      if (j.walk && j.walk.phase === 'back') { j.walk.done -= j.walk.pace * dt; if (j.walk.done <= 0) this.complete(j, t); }
       if (j.here && j.v.state === 'waiting' && !j.meet) { j.meet = t + FIX.handover; this.served(j, t); }
       if (j.meet && t >= j.meet && !j.met) {
         j.met = true; this.sendHome(j.v);
@@ -238,7 +248,7 @@
       const j = v.job;
       if (v.state === 'toGate') {
         if (v.net === 'ext' && this.kind !== 'conventional' && !this.open(j.gate)) this.brain.assign(j);
-        if (this.move(v, dt)) { v.state = 'checkpoint'; const g = gates.findIndex(q => q.node === v.dest); v.until = t + this.enterGate(v, g); if (v.cat === 'courier') { j.atGate = t; this.gate[g].waiting++; } }
+        if (this.move(v, dt)) { v.state = 'checkpoint'; const g = gates.findIndex(q => q.node === v.dest); v.until = t + this.enterGate(v, g); if (v.cat === 'courier') { v.until += this.check[g] * j.o.check; j.atGate = t; this.gate[g].waiting++; } }
       } else if (v.state === 'checkpoint') {
         this.idle(v, dt);
         if (t >= v.until) { if (v.cat === 'student') { v.state = 'waiting'; j.here = true; } else { v.state = 'waiting'; if (this.kind !== 'conventional') j.state = 'atGate'; } }
