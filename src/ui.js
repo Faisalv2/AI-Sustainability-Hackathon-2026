@@ -1,0 +1,102 @@
+/* Page wiring: controls, clock, scoreboard and decision panel. */
+(function () {
+  'use strict';
+  const $ = id => document.getElementById(id), C = CAMPUS, el = (t, txt, cls) => { const e = document.createElement(t); if (txt != null) e.textContent = txt; if (cls) e.className = cls; return e; };
+  const SHORT = { G1: 'Gate 1', NE: 'NE gate', N: 'N gate', WU: 'W gate, upper', WL: 'W gate, lower', SW: 'SW gate' }; C.gates.forEach(g => { g.short = SHORT[g.id]; });
+  const gname = i => C.gates[i].short, bname = i => C.buildings[i].name;
+  const PRESETS = [['Off-peak', 1.5], ['Typical', 4], ['Busy', 6], ['Heavy', 10], ['Stress', 15]];
+  const fleet = n => ({ ordersPerMin: n, scooters: Math.max(6, Math.ceil(3 * n) + 2), drivers: Math.max(60, 40 * n) });
+  const SLIDERS = [
+    ['ordersPerMin', 'Peak orders per minute', 0.5, 15, 0.5], ['traffic', 'Background traffic', 0, 1.5, 0.1, v => v < .3 ? 'light' : v < .9 ? 'normal' : v < 1.2 ? 'busy' : 'jammed'],
+    ['gateCongestion', 'Gate congestion', 0, 1.2, 0.1, v => Math.round(v * 100) + '%'], ['scooters', 'Campus scooters', 2, 50, 1], ['capacity', 'Orders per scooter', 1, 10, 1],
+    ['drivers', 'External couriers available', 20, 600, 20], ['shelf', 'Shelf slots per gate', 0, 30, 1], ['carShare', 'Far recipients who drive', 0, 1, 0.05, v => Math.round(v * 100) + '%'],
+    ['carbonPriority', 'Weight on carbon', 0, 5, 0.5, v => v + 'x']];
+  let params = { ...Engine.DEFAULTS, closed: [], seed: 7 }, sim, playing = true, focusId = null, pinned = false, acc = 0, last = 0, shown = 0;
+  const outs = {};
+
+  function toggleGate(id) { const c = params.closed; if (c.includes(id)) params.closed = c.filter(x => x !== id); else if (c.length < C.gates.length - 1) params.closed = [...c, id]; sim.set('closed', params.closed); syncControls(); }
+  const mapA = new MapView($('mapA'), toggleGate), mapB = new MapView($('mapB'), toggleGate);
+
+  function setParam(k, v) { params[k] = v; sim.set(k, v); }
+  function build() {
+    PRESETS.forEach(([name, n]) => { const b = el('button', name + ' ' + n); b.dataset.n = n; b.onclick = () => { Object.assign(params, fleet(n)); restart(); }; $('presets').append(b); });
+    SLIDERS.forEach(([k, label, min, max, step, fmt]) => { const d = el('div', null, 'ctl'), l = el('label'), o = el('output'), i = el('input'); i.type = 'range'; i.min = min; i.max = max; i.step = step; i.id = 's-' + k; l.htmlFor = i.id; l.append(el('span', label), o); i.oninput = () => { setParam(k, +i.value); o.textContent = fmt ? fmt(+i.value) : i.value; syncControls(); }; d.append(l, i); $('sliders').append(d); outs[k] = { i, o, fmt }; });
+    for (const [id, key] of [['dispatch', 'dispatch'], ['power', 'scooterPower']]) $(id).querySelectorAll('button').forEach(b => { b.onclick = () => { params[key] = b.dataset.v; restart(); }; });
+    C.gates.forEach(g => { const l = el('label'), i = el('input'); i.type = 'checkbox'; i.id = 'g-' + g.id; i.onchange = () => toggleGate(g.id); l.append(i, el('span', g.name)); $('gates').append(l); });
+    $('play').onclick = () => { if (sim.finished) restart(); else { playing = !playing; $('play').textContent = playing ? 'Pause' : 'Play'; } };
+    $('reset').onclick = restart; $('finish').onclick = finish;
+    document.querySelectorAll('.tabs button').forEach(b => { b.onclick = () => { document.querySelectorAll('.tabs button').forEach(x => x.setAttribute('aria-selected', x === b)); ['live', 'results', 'method'].forEach(t => { $(t).hidden = t !== b.dataset.tab; }); }; });
+    $('feed').addEventListener('click', ev => { const li = ev.target.closest('li[data-o]'); if (li) { focusId = +li.dataset.o; pinned = true; why(); } });
+  }
+  function syncControls() {
+    for (const k in outs) { const { i, o, fmt } = outs[k]; i.value = params[k]; o.textContent = fmt ? fmt(params[k]) : params[k]; }
+    document.querySelectorAll('#presets button').forEach(b => { b.className = +b.dataset.n === params.ordersPerMin ? 'on' : ''; });
+    document.querySelectorAll('#dispatch button').forEach(b => { b.className = b.dataset.v === params.dispatch ? 'on' : ''; }); document.querySelectorAll('#power button').forEach(b => { b.className = b.dataset.v === params.scooterPower ? 'on' : ''; });
+    C.gates.forEach(g => { $('g-' + g.id).checked = !params.closed.includes(g.id); });
+  }
+  function restart() {
+    sim = new Engine.Simulation({ ...params }); for (let i = 0; i < 480; i++) sim.step();   /* the first orders are still being cooked, so start eight minutes in */
+    playing = true; pinned = false; focusId = null; shown = 0; $('play').textContent = 'Pause'; $('feed').textContent = ''; mapA.stamp = mapB.stamp = null; syncControls(); panel(true);
+  }
+  function finish() { const b = $('finish'); b.textContent = 'Working...'; b.disabled = true; const go = () => { const t0 = performance.now(); while (!sim.finished && performance.now() - t0 < 60) for (let i = 0; i < 20 && !sim.finished; i++) sim.step(); if (sim.finished) { b.textContent = 'Skip to the end'; b.disabled = false; } else setTimeout(go); }; go(); }
+
+  const time = t => { const m = 690 + Math.floor(t / 60); return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
+  const f0 = v => Math.round(v).toLocaleString('en'), f1 = v => v.toFixed(1), pct = v => Math.round(v * 100) + '%';
+
+  function score() {
+    const a = sim.a.summary(), b = sim.b.summary(), max = Math.max(a.co2, b.co2, 0.001), box = $('co2bars'); box.textContent = '';
+    for (const [n, r] of [['Today', a], ['Coordinated', b]]) { const d = el('div', null, 'bar'), t = el('div', null, 'track'); for (const [k, v, lab] of [['courier', r.co2Courier, 'External couriers'], ['student', r.co2Student, "Recipients' cars"], ['scooter', r.co2Scooter, 'Campus scooters']]) { if (v / max < 0.004) continue; const i = el('i', null, k); i.style.width = 100 * v / max + '%'; i.title = lab + ': ' + f1(v) + ' kg CO2'; t.append(i); } d.append(el('span', n), t, el('b', f1(r.co2) + ' kg')); box.append(d); }
+    const h = $('headline'), cut = 1 - b.co2 / Math.max(a.co2, 1e-9); h.textContent = ''; if (a.done + b.done > 20) h.append(el('strong', Math.abs(Math.round(cut * 100)) + '% ' + (cut >= 0 ? 'less CO2' : 'more CO2')), sim.finished ? 'Final: both systems delivered the same ' + a.placed + ' orders.' : 'Running total. The fair final figure comes when every order is delivered.');
+    const rows = [
+      ['Vehicle distance, km', a.km, b.km, f0, -1], ["Recipients' car trips", a.carTrips, b.carTrips, f0, -1], ['Campus scooter distance, km', a.kmScooter, b.kmScooter, f0, -1], ['Courier distance, km', a.kmCourier, b.kmCourier, f0, -1],
+      ['Courier wait at gate, min', a.gateWait, b.gateWait, f1, -1], ["Recipient's own time, min", a.recipient, b.recipient, f1, -1, 1], ['Order to hand, min', a.delivery, b.delivery, f1, -1, 1], ['Orders delivered', a.done, b.done, f0, 0], ['Orders in progress', a.pending, b.pending, f0, 0], ['Scooter time in use', a.utilisation, b.utilisation, pct, 0], ['Orders per scooter round', a.perTour, b.perTour, f1, 1]];
+    const tb = $('table').tBodies[0]; tb.textContent = '';
+    for (const [n, x, y, f, dir, need] of rows) { if (need && (!a.done || !b.done)) { const tr = el('tr'); [n, a.done ? f(x) : 'none yet', b.done ? f(y) : 'none yet', ''].forEach(v => tr.append(el('td', v))); tb.append(tr); continue; } const tr = el('tr'), d = y - x, c = el('td', f === pct ? (d >= 0 ? '+' : '-') + Math.round(Math.abs(d) * 100) + ' pts' : f(x) === f(y) ? 'same' : (d >= 0 ? '+' : '-') + f(Math.abs(d))); if (dir && f(x) !== f(y)) c.className = d * dir > 0 ? 'better' : 'worse'; tr.append(el('td', n), el('td', f(x)), el('td', f(y)), c); tb.append(tr); }
+    $('capA').textContent = a.pending + ' orders in progress'; $('capB').textContent = b.pending + ' orders in progress';
+  }
+
+  const job = id => sim.b.jobs.find(j => j.o.id === id && j.state !== 'done');
+  function why() {
+    const ev = [...sim.b.brain.events].reverse(), e = pinned ? ev.find(x => x.order === focusId && x.options) : ev.find(x => x.options), w = $('why'); w.textContent = ''; if (!e) { w.append(el('p', 'Waiting for the first courier to approach campus.')); return; }
+    focusId = e.order; const best = e.options[0], us = e.options.find(o => o.gate === e.usual);
+    w.append(el('p', e.brand + ' order ' + e.order + ' for ' + bname(e.b)));
+    if (!e.options.length) { w.append(el('p', 'Simple rule: ' + gname(e.gate) + ' because it is on the navigation route, then the scooter with the shortest list, ' + e.scooter + '. No alternatives were compared.')); return; }
+    let s = 'Sent to ' + gname(e.gate) + ', scooter ' + e.scooter + (e.joined ? ', added to a round already under way' : ', new round') + '. ';
+    if (e.gate !== e.usual && us) { const dk = us.courierKm - best.courierKm, sk = us.scooterKm - best.scooterKm, dt = us.eta - best.eta, bits = []; if (Math.abs(dk) >= .1) bits.push(f1(Math.abs(dk)) + ' km ' + (dk > 0 ? 'less' : 'more') + ' for the courier'); if (Math.abs(sk) >= .1) bits.push(f1(Math.abs(sk)) + ' km ' + (sk > 0 ? 'less' : 'more') + ' for the scooter'); if (Math.abs(dt) >= .5) bits.push(f1(Math.abs(dt)) + ' min ' + (dt > 0 ? 'sooner' : 'later')); s += 'Navigation would have used ' + gname(e.usual) + '. This choice is ' + (bits.join(', ') || 'slightly cheaper overall') + '.'; }
+    else s += 'The usual gate was also the best one this time.';
+    w.append(el('p', s)); const t = el('table'), hd = el('tr'); ['Gate', 'Courier km', 'Added scooter km', 'Arrives in', 'Cost'].forEach(x => hd.append(el('th', x))); t.append(hd);
+    e.options.slice(0, 5).forEach((o, i) => { const tr = el('tr', null, i ? '' : 'pick'); [gname(o.gate), f1(o.courierKm), f1(o.scooterKm), f0(o.eta) + ' min', f0(o.score)].forEach(x => tr.append(el('td', x))); t.append(tr); }); w.append(t);
+  }
+  function say(e) {
+    if (e.type === 'assign') return 'Order ' + e.order + ' to ' + gname(e.gate) + (e.gate !== e.usual ? ' instead of ' + gname(e.usual) : '') + '. ' + e.scooter + (e.joined ? ' adds it to its round' : ' starts a round') + (e.with ? ' with ' + e.with + ' more' : '') + '.';
+    if (e.type === 'simple') return 'Order ' + e.order + ' to ' + gname(e.gate) + ', scooter ' + e.scooter + '.';
+    if (e.type === 'reroute') return 'Order ' + e.order + ' re-planned: ' + gname(e.gate) + ', scooter ' + e.scooter + '.';
+    if (e.type === 'switch') return 'Better plan found. Order ' + e.order + ' moves from ' + gname(e.from) + ' to ' + gname(e.gate) + '.';
+    if (e.type === 'swap') return 'Better plan found. Order ' + e.order + ' passes from ' + e.fromScooter + ' to ' + e.scooter + '.';
+    return e.scooter + ' waits at ' + gname(e.gate) + ': about ' + f0(e.need) + ' orders forecast there.';
+  }
+  function feed() {
+    const ev = sim.b.brain.events, fresh = ev.filter(e => (e.seq ??= ++seq) > shown), list = $('feed'); if (!fresh.length) return; shown = seq;
+    fresh.slice(-40).forEach(e => { const li = el('li'); if (e.order != null) li.dataset.o = e.order; li.append(el('time', time(e.t)), el('span', say(e))); list.prepend(li); }); while (list.children.length > 60) list.lastChild.remove();
+  }
+  let seq = 0;
+  function learned() {
+    const br = sim.b.brain, m = br.eta.mae, s = br.stats, box = $('learned'); box.textContent = ''; if (params.dispatch === 'simple') { box.append(el('p', 'Nothing: the simple rule does not learn.')); return; }
+    if (m.n > 4) box.append(el('p', 'Courier arrival times: after ' + m.n + ' handovers the average error is ' + f0(m.model) + ' s, against ' + f0(m.raw) + ' s for the drive-time estimate alone.'));
+    const w = br.eta.w.slice(2), hi = w.indexOf(Math.max(...w)); if (m.n > 15) box.append(el('p', 'Slowest security check found so far: ' + gname(hi) + ', about ' + f0(w[hi]) + ' s per courier.'));
+    box.append(el('p', 'Forecast for the next 10 minutes: about ' + f0(br.forecast.next(10) * 10) + ' couriers arriving.')); box.append(el('p', s.improvements + ' of ' + s.replans + ' re-planning attempts found a better plan. ' + s.gateChanged + ' of ' + s.decisions + ' orders were sent to a different gate than navigation would use.'));
+  }
+  function panel(all) { $('clock').textContent = time(sim.t); score(); feed(); if (!pinned || all) why(); learned(); if (sim.finished) { $('play').textContent = 'Play again'; } }
+
+  let tick = 0;
+  function frame(now) {
+    const dt = Math.min(0.1, (now - last) / 1000); last = now;
+    if (!$('live').hidden) {
+      if (playing && !sim.finished) { acc += dt * +$('speed').value; const t0 = performance.now(); while (acc >= 1 && performance.now() - t0 < 24) { sim.step(); acc -= 1; } if (acc > 30) acc = 0; }
+      const f = focusId != null ? job(focusId) : null; if (pinned && !f) pinned = false;
+      mapA.draw(sim.a, null); mapB.draw(sim.b, f); if (++tick % 20 === 0) panel();
+    }
+    requestAnimationFrame(frame);
+  }
+  build(); restart(); Pages.render(); window.APP = { get sim() { return sim; } }; requestAnimationFrame(t => { last = t; frame(t); });
+})();

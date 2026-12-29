@@ -1,0 +1,73 @@
+/* Draws one world on a canvas. Reads simulation state only; it never changes it. */
+var MapView = (function () {
+  'use strict';
+  const C = CAMPUS, E = Engine.EDGES, COL = { courier: '#257de0', student: '#f47230', scooter: '#00b894', walker: '#6b7672' };
+  const VIEW = { x0: -1090, x1: 1010, y0: -1370, y1: 1225 };
+  E.forEach(e => { const L = [0]; for (let i = 1; i < e.pts.length; i++) L.push(L[i - 1] + Math.hypot(e.pts[i][0] - e.pts[i - 1][0], e.pts[i][1] - e.pts[i - 1][1])); e.cum = L; });
+  const visible = E.filter(e => e.pts.some(p => p[0] > VIEW.x0 && p[0] < VIEW.x1 && p[1] > VIEW.y0 && p[1] < VIEW.y1));
+  function along(e, pos) { const L = e.cum, d = pos / e.len * L[L.length - 1]; let i = 1; while (i < L.length - 1 && L[i] < d) i++; const f = (d - L[i - 1]) / Math.max(1e-6, L[i] - L[i - 1]), a = e.pts[i - 1], b = e.pts[i]; return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]; }
+  const WIDTH = { motorway: 4, primary: 4, secondary: 3.5, tertiary: 3, unclassified: 2.6, residential: 1.6, service: 1 };
+  const shade = f => { const m = (a, b) => Math.round(a + (b - a) * f); return 'rgb(' + m(201, 76) + ',' + m(209, 87) + ',' + m(206, 84) + ')'; };
+
+  /* Label nudges (px) where buildings sit close together. */
+  const NUDGE = { BCR: [-14, -8], B05: [12, -14], B03: [16, 4], C04: [-16, 6], B04: [8, 14], B01: [24, 12], A05: [10, 8], A06: [12, -4], MED: [-6, -6] };
+  C.buildings.forEach(b => { b.off = NUDGE[b.id] || [0, 0]; });
+
+  class MapView {
+    constructor(canvas, onGate) {
+      this.c = canvas; this.g = canvas.getContext('2d'); this.base = document.createElement('canvas'); this.stamp = null; this.hits = [];
+      canvas.addEventListener('click', ev => { const h = this.at(ev); if (h && h.gate) onGate(h.gate); });
+      canvas.addEventListener('mousemove', ev => { const h = this.at(ev), tip = document.getElementById('tip'); canvas.style.cursor = h && h.gate ? 'pointer' : 'default'; tip.hidden = !h; if (h) { tip.textContent = h.text; tip.style.left = Math.min(innerWidth - 270, ev.clientX + 12) + 'px'; tip.style.top = ev.clientY + 14 + 'px'; } });
+      canvas.addEventListener('mouseleave', () => { document.getElementById('tip').hidden = true; });
+    }
+    at(ev) { const r = this.c.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top; let best = null, bd = 14; for (const h of this.hits) { const d = Math.hypot(h.x - x, h.y - y); if (d < bd) { bd = d; best = h; } } return best; }
+    fit() {
+      const w = this.c.clientWidth, h = this.c.clientHeight, r = window.devicePixelRatio || 1; if (!w) return false;
+      if (this.c.width !== Math.round(w * r) || this.c.height !== Math.round(h * r)) { this.c.width = this.base.width = Math.round(w * r); this.c.height = this.base.height = Math.round(h * r); this.stamp = null; }
+      this.r = r; this.w = w; this.h = h; this.k = Math.min(w / (VIEW.x1 - VIEW.x0), h / (VIEW.y1 - VIEW.y0)); this.ox = (w - this.k * (VIEW.x1 - VIEW.x0)) / 2; this.oy = (h - this.k * (VIEW.y1 - VIEW.y0)) / 2; return true;
+    }
+    X(p) { return this.ox + (p[0] - VIEW.x0) * this.k; } Y(p) { return this.oy + (VIEW.y1 - p[1]) * this.k; }
+    line(g, pts) { g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(this.X(p), this.Y(p)) : g.moveTo(this.X(p), this.Y(p))); }
+    drawBase(world) {
+      const g = this.base.getContext('2d'); g.setTransform(this.r, 0, 0, this.r, 0, 0); g.clearRect(0, 0, this.w, this.h);
+      this.line(g, C.boundary); g.closePath(); g.fillStyle = '#f8faf9'; g.fill(); g.strokeStyle = '#b9c6c1'; g.setLineDash([5, 4]); g.lineWidth = 1; g.stroke(); g.setLineDash([]);
+      g.fillStyle = '#dbe3e0'; for (const s of C.shapes) { this.line(g, s); g.closePath(); g.fill(); }
+      g.lineCap = 'round'; for (const e of visible) { const f = 1 - world.roads.speed(e) / e.free; g.strokeStyle = shade(Math.min(1, f * 1.3)); g.lineWidth = WIDTH[e.cls]; this.line(g, e.pts); g.stroke(); }
+      g.font = '600 10px "Segoe UI", system-ui, sans-serif'; g.textAlign = 'center';
+      for (const b of C.buildings) { const x = this.X(b.at) + b.off[0], y = this.Y(b.at) + b.off[1]; g.lineWidth = 3; g.strokeStyle = 'rgba(255,255,255,.9)'; g.strokeText(b.id, x, y + 3); g.fillStyle = '#33413d'; g.fillText(b.id, x, y + 3); }
+    }
+    route(world, from, to, net, color, dash) {
+      const T = world.roads.tree(to, net); let n = from, guard = 0; const g = this.g, pts = [C.nodes[n]]; while (n !== to && T.next[n] >= 0 && guard++ < 900) { const e = E[T.next[n]]; pts.push(...e.pts.slice(1)); n = e.v; }
+      g.strokeStyle = color; g.globalAlpha = .55; g.lineWidth = 4; g.setLineDash(dash || []); this.line(g, pts); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
+    }
+    draw(world, focus) {
+      if (!this.fit()) return; const st = Math.floor(world.t / 30) + '|' + world.p.traffic;
+      if (st !== this.stamp) { this.drawBase(world); this.stamp = st; }
+      const g = this.g; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, this.c.width, this.c.height); g.drawImage(this.base, 0, 0); g.setTransform(this.r, 0, 0, this.r, 0, 0); this.hits = [];
+      if (focus && focus.v && focus.v.state === 'toGate') this.route(world, focus.v.edge >= 0 ? E[focus.v.edge].v : focus.v.node, C.gates[focus.gate].node, 'ext', COL.courier, [7, 5]);
+      if (focus && focus.s && focus.state !== 'done') { let n = focus.s.edge >= 0 ? E[focus.s.edge].v : focus.s.node; for (const stop of focus.s.plan) { this.route(world, n, stop.node, 'int', COL.scooter); n = stop.node; } }
+      const dot = (p, col, rad, ring) => { const x = this.X(p), y = this.Y(p); g.beginPath(); g.arc(x, y, rad, 0, 7); g.fillStyle = col; g.fill(); g.lineWidth = 1.2; g.strokeStyle = ring || '#fff'; g.stroke(); return [x, y]; };
+      const orders = {}; for (const j of world.jobs) { if (j.state !== 'done' && !j.o.internal && j.state !== 'cooking') orders[j.o.b] = (orders[j.o.b] || 0) + 1;
+        if (j.walk && j.state !== 'done') { const b = C.buildings[j.o.b].at, q = C.nodes[C.gates[j.gate].node], f = Math.min(1, j.walk.done / j.walk.total); dot([b[0] + (q[0] - b[0]) * f, b[1] + (q[1] - b[1]) * f], COL.walker, 2.6); } }
+      for (const b in orders) { const B = C.buildings[b], x = this.X(B.at) + B.off[0], y = this.Y(B.at) + B.off[1]; g.beginPath(); g.arc(x + 14, y - 7, 6.5, 0, 7); g.fillStyle = '#16211f'; g.fill(); g.fillStyle = '#fff'; g.font = '600 9px "Segoe UI", sans-serif'; g.textAlign = 'center'; g.fillText(orders[b], x + 14, y - 4); }
+      C.buildings.forEach((b, i) => this.hits.push({ x: this.X(b.at) + b.off[0], y: this.Y(b.at) + b.off[1], text: b.name + '\n' + (orders[i] || 0) + ' orders on the way' }));
+      const slot = {};
+      for (const v of world.vehicles) {
+        if (v.state === 'offmap' || v.state === 'gone' || v.state === 'parking') continue;
+        let p = v.edge >= 0 ? along(E[v.edge], v.pos) : C.nodes[v.node];
+        if (v.gate != null && (v.state === 'checkpoint' || v.state === 'waiting')) { const k = v.gate, i = slot[k] = (slot[k] || 0) + 1, a = i * 2.4, R = 26 + 9 * Math.sqrt(i); p = [p[0] + Math.cos(a) * R * 1.4, p[1] + Math.sin(a) * R * 1.4]; }
+        const col = COL[v.cat], xy = dot(p, col, v.type === 'scooter' ? 5.5 : v.type === 'car' ? 4.4 : 3.6, focus && focus.s === v ? '#16211f' : null);
+        if (v.type === 'scooter') { if (v.load.length) { g.fillStyle = '#06251f'; g.font = '700 9px "Segoe UI", sans-serif'; g.textAlign = 'center'; g.fillText(v.load.length, xy[0], xy[1] + 3); }
+          this.hits.push({ x: xy[0], y: xy[1], text: 'Scooter ' + v.id + ', carrying ' + v.load.length + ' of ' + world.p.capacity + '\n' + (v.plan.length ? v.plan.length + ' stops planned' : 'Idle') }); }
+      }
+      C.gates.forEach((G, i) => {
+        const p = C.nodes[G.node], x = this.X(p), y = this.Y(p), open = world.open(i), q = world.gate[i], n = world.kind === 'conventional' ? q.waiting : q.shelf;
+        g.beginPath(); g.roundRect(x - 9, y - 9, 18, 18, 4); g.fillStyle = open ? '#0b5c4d' : '#8b2f0d'; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.stroke();
+        g.fillStyle = '#fff'; g.font = '700 10px "Segoe UI", sans-serif'; g.textAlign = 'center'; g.fillText(open ? n : 'x', x, y + 3.5);
+        g.font = '600 11px "Segoe UI", sans-serif'; g.lineWidth = 3; g.strokeStyle = 'rgba(255,255,255,.95)'; g.fillStyle = '#16211f'; const lab = G.short, east = p[0] > 300; g.textAlign = east ? 'right' : 'left'; const lx = east ? Math.min(x + 32, this.w - 4) : Math.max(4, x - 14), ly = y - 14; g.strokeText(lab, lx, ly); g.fillText(lab, lx, ly);
+        this.hits.push({ x, y, gate: G.id, text: G.name + (open ? '' : ' (closed)') + '\n' + (world.kind === 'conventional' ? q.waiting + ' couriers waiting' : q.shelf + ' parcels on the shelf') + '\nClick to ' + (open ? 'close' : 'open') });
+      });
+    }
+  }
+  return MapView;
+})();
