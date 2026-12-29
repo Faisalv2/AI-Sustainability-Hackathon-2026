@@ -10,7 +10,8 @@ rows = [
  ('12:03', 'Same request: interface for a live demo', 'Two live maps, controls, decision explanations, Results and How it works pages', T, 'Yes'),
  ('12:06', 'Same request: reliability', 'Automated tests, 13 by the end', 'One test found 4 of 127 orders lost when settings change mid-run. Claude fixed the cause. ' + T, 'Yes'),
  ('12:09', 'Same request: check the decisions make sense', 'A dispatcher that had one courier drive 11.6 km in and out, when another open gate needed only 2.4 km', 'Claude spotted this in a screenshot of the stress test and limited detours to 2 km beyond the usual route. In that run the saving rose from 47% to 53%. ' + T, 'Yes'),
- ('12:10', 'Same request: documentation', 'README, methodology, change record and this log', T, 'Yes')]
+ ('12:10', 'Same request: documentation', 'README, methodology, change record and this log', T, 'Yes'),
+ ('12:11', 'Pitch slides (drafted by Claude without a direct request from the team)', 'Draft of the five slides in the organisers\' template', T, 'Partly')]
 wb = openpyxl.load_workbook(sys.argv[1]); ws = wb['AI Usage Log']
 r = 2
 while any(ws.cell(r, c).value for c in range(1, 8)): r += 1
