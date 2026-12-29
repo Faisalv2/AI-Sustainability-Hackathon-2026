@@ -11,7 +11,7 @@ Times are Qatar time. Each entry matches a commit in the Git history. The code w
 | 12:06 | Automated tests, fixed orders lost when scooters are withdrawn |
 | 12:10 | Limit on courier detours, all experiments repeated, documentation |
 | 12:30 | Simpler main page after Faisal's review: details moved behind toggles, motorbike and scooter icons, Nebulium logo and colours |
-| 12:50 | Traffic at the gates after Faisal's review: standing vehicles slow the approach road, car queues and congestion shown on both maps, all experiments repeated |
+| 12:44 | Traffic at the gates after Faisal's review: standing vehicles slow the approach road, car queues and congestion shown on both maps, all experiments repeated |
 
 ## Mistakes the AI made, and how they were fixed
 
