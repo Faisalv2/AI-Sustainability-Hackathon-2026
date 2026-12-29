@@ -34,7 +34,7 @@
   class Dispatcher {
     constructor(world, ctx) {
       this.w = world; Object.assign(this, ctx); this.eta = new EtaModel(); this.forecast = new Forecast(ctx.gates.length); this.events = [];
-      this.stats = { gateNotNearest: 0, decisions: 0, joined: 0, replans: 0, improvements: 0, gateSwitches: 0, repositions: 0 };
+      this.stats = { gateChanged: 0, decisions: 0, joined: 0, replans: 0, improvements: 0, gateSwitches: 0, repositions: 0 };
     }
     log(e) { e.t = this.w.t; this.events.push(e); if (this.events.length > 400) this.events.shift(); }
     travel(from, to) { return this.w.roads.tree(to, 'int').time[from]; }
@@ -121,22 +121,22 @@
       const first = !j.x, opts = this.options(j); if (!opts.length) return; const o = opts[0], joined = o.s.plan.length > 0 || o.s.load.length > 0;
       this.commit(j, o);
       if (j.o.internal) return;
-      const near = this.w.nearestGate(j.o.b); this.stats.decisions++; if (o.gate !== near) this.stats.gateNotNearest++; if (joined) this.stats.joined++;
+      const usual = this.w.usualGate(j.o); this.stats.decisions++; if (o.gate !== usual) this.stats.gateChanged++; if (joined) this.stats.joined++;
       if (first) { j.x = o.x; j.raw = o.courier.raw; j.xGate = o.gate; this.forecast.seen(o.gate); }
-      this.log({ type: first ? 'assign' : 'reroute', order: j.o.id, brand: j.o.brand, b: j.o.b, gate: o.gate, near, scooter: o.s.id, joined,
+      this.log({ type: first ? 'assign' : 'reroute', order: j.o.id, brand: j.o.brand, b: j.o.b, gate: o.gate, usual, scooter: o.s.id, joined,
         with: o.plan.filter(st => st.kind === 'D' && st.job !== j).length, addKm: o.km, eta: (o.drop - this.w.t) / 60,
         options: opts.map(q => ({ gate: q.gate, courierKm: q.courier.km, courierMin: q.courier.sec / 60, scooterKm: q.km, eta: (q.drop - this.w.t) / 60, score: q.total })) });
     }
-    /* Reference rule without optimisation: nearest gate, shortest work list, batch only at the same gate. */
+    /* Reference rule without optimisation: usual gate, shortest work list, batch only at the same gate. */
     assignSimple(j) {
-      const w = this.w, locked = j.v.state !== 'toGate', g = locked ? j.gate : w.nearestGate(j.o.b), node = this.gates[g].node, fleet = this.scooters(); if (!fleet.length) return;
+      const w = this.w, locked = j.v.state !== 'toGate', g = locked ? j.gate : w.usualGate(j.o), node = this.gates[g].node, fleet = this.scooters(); if (!fleet.length) return;
       const s = fleet.reduce((a, b) => b.plan.length < a.plan.length ? b : a), P = { kind: 'P', job: j, node, gate: g }, D = { kind: 'D', job: j, node: this.buildings[j.o.b].node, gate: -1 };
       let host = null, at = -1;
       for (const q of fleet) { const k = q.plan.findIndex(st => st.kind === 'P' && st.node === node && !st.busy); if (k >= 0) { let n = q.load.length, mx = 0; q.plan.forEach(st => { n += st.kind === 'P' ? 1 : -1; mx = Math.max(mx, n); }); if (mx < w.p.capacity) { host = q; at = k; break; } } }
       if (host) { host.plan = host.plan.slice(0, at).concat(P, host.plan.slice(at), D); } else s.plan = s.plan.concat(P, D);
       j.s = host || s; j.gate = g; const c = this.courierCost(j, g); if (!locked) { j.readyEst = w.t + c.raw + 30; j.v.dest = node; }
       this.stats.decisions++; if (host) this.stats.joined++;
-      this.log({ type: 'simple', order: j.o.id, brand: j.o.brand, b: j.o.b, gate: g, near: g, scooter: j.s.id, joined: !!host, options: [] });
+      this.log({ type: 'simple', order: j.o.id, brand: j.o.brand, b: j.o.b, gate: g, usual: g, scooter: j.s.id, joined: !!host, options: [] });
     }
 
     /* Called when a parcel is on the shelf: the moment the ETA model learns from. */

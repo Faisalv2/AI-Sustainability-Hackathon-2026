@@ -171,9 +171,10 @@
     enterGate(v, i) { const g = this.gate[i], d = this.gateDelay(i); g.present += FIX.pcu[v.type]; g.peak = Math.max(g.peak, g.present); v.gate = i; this.m.gateDelay += d; this.m.gateVisits++; return d; }
     leaveGate(v) { if (v.gate == null) return; const g = this.gate[v.gate]; g.present = Math.max(0, g.present - FIX.pcu[v.type]); v.gate = null; }
 
-    nearestGate(b) {
-      let best = -1, bd = Infinity;
-      for (let i = 0; i < gates.length; i++) if (this.open(i)) { const d = this.roads.tree(gates[i].node, 'int').dist[buildings[b].node]; if (d < bd) { bd = d; best = i; } }
+    /* The gate a courier ends up at today: navigation leads to the building's pin, and the courier is stopped at the gate on that route. */
+    usualGate(o, from) {
+      let best = -1, bt = Infinity;
+      for (let i = 0; i < gates.length; i++) if (this.open(i)) { const s = this.roads.tree(gates[i].node, 'ext').time[from ?? zones[o.zone].inNode] + this.roads.tree(buildings[o.b].node, 'int').time[gates[i].node]; if (s < bt) { bt = s; best = i; } }
       return best;
     }
     walkMetres(b, g) { const a = buildings[b].at, c = CAMPUS.nodes[gates[g].node]; return Math.hypot(a[0] - c[0], a[1] - c[1]) * FIX.detour; }
@@ -197,17 +198,17 @@
     }
 
     stepJob(j, t, dt) {
-      const o = j.o; if (o.internal) return;
+      const o = j.o; if (o.internal || j.state === 'done') return;
       if (j.state === 'cooking') {
         if (!j.enterAt || t < j.enterAt) return;
         const v = this.vehicle(o.vehicle, 'courier', 'ext', zones[o.zone].inNode, -1, j, 'toGate'); j.v = v; j.state = 'inbound'; j.entered = t; j.due = t + 1200;
-        if (this.kind === 'conventional') j.gate = this.nearestGate(o.b); else this.brain.assign(j);
-        if (j.gate < 0) j.gate = this.nearestGate(o.b);
+        if (this.kind === 'conventional') j.gate = this.usualGate(o); else this.brain.assign(j);
+        if (j.gate < 0) j.gate = this.usualGate(o);
         v.dest = gates[j.gate].node;
       }
       if (this.kind !== 'conventional') return;
       /* Gate closed while on the way: everyone involved is redirected. */
-      if (j.v.state === 'toGate' && !this.open(j.gate)) { const g = this.nearestGate(o.b); if (g >= 0) { j.gate = g; j.v.dest = gates[g].node; if (j.car && j.car.state === 'toGate') j.car.dest = gates[g].node; if (j.walk && j.walk.phase === 'out') j.walk.total = this.walkMetres(o.b, g); } }
+      if (j.v.state === 'toGate' && !this.open(j.gate)) { const g = this.usualGate(o, j.v.edge >= 0 ? E[j.v.edge].v : j.v.node); if (g >= 0) { j.gate = g; j.v.dest = gates[g].node; if (j.car && j.car.state === 'toGate') j.car.dest = gates[g].node; if (j.walk && j.walk.phase === 'out') j.walk.total = this.walkMetres(o.b, g); } }
       if (!j.notified && (j.v.state !== 'toGate' || this.roads.tree(gates[j.gate].node, 'ext').time[j.v.node] < FIX.notify)) { j.notified = t; }
       if (j.notified && !j.left && t >= j.notified + o.react) {
         j.left = t; const w = this.walkMetres(o.b, j.gate);
@@ -226,6 +227,7 @@
     served(j, t) { this.m.driverWait += t - j.atGate; this.m.driverServed++; this.gate[j.gate].waiting--; this.gate[j.gate].served++; }
     sendHome(v) { this.leaveGate(v); v.state = 'leaving'; v.dest = zones[v.job.o.zone].outNode; }
     complete(j, t) {
+      if (j.state === 'done') throw new Error('Order ' + j.o.id + ' completed twice');
       j.state = 'done'; const m = this.m, o = j.o;
       if (o.internal) { m.internalDone++; return; }
       m.done++; m.delivery += t - o.t; m.list.push(t - o.t); const eff = this.kind === 'conventional' ? t - j.left : 60; m.recipient += eff; m.collect.push(eff);
