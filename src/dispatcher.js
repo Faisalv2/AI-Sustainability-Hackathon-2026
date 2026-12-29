@@ -160,7 +160,8 @@
       for (let round = 0; round < 4; round++) {
         const pool = this.w.jobs.filter(j => this.pickupOpen(j)); if (pool.length < 2) return;
         const seed = pool[Math.floor(this.rng() * pool.length)], rel = pool.filter(j => j !== seed).sort((a, b) => this.kin(seed, a) - this.kin(seed, b)).slice(0, 1 + Math.floor(this.rng() * 3)), set = [seed, ...rel];
-        const fleet = this.scooters(), save = fleet.map(s => [s, s.plan]), js = set.map(j => [j, j.s, j.gate, j.readyEst, j.v && j.v.dest]);
+        /* Include scooters that are being withdrawn: they can still hold orders, and a rejected trial must give those back. */
+        const fleet = this.w.vehicles.filter(v => v.type === 'scooter' && v.state !== 'gone'), save = fleet.map(s => [s, s.plan]), js = set.map(j => [j, j.s, j.gate, j.readyEst, j.v && j.v.dest]);
         const total = () => fleet.reduce((a, s) => a + this.evaluate(s, s.plan).cost, 0) + set.reduce((a, j) => a + (j.v && j.v.state === 'toGate' ? this.courierCost(j, j.gate).cost : 0), 0);
         const before = total(); this.stats.replans++; set.forEach(j => this.detach(j)); let ok = true;
         for (const j of set) { const o = this.options(j)[0]; if (!o) { ok = false; break; } this.commit(j, o); }

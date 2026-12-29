@@ -83,7 +83,7 @@
   function learned() {
     const br = sim.b.brain, m = br.eta.mae, s = br.stats, box = $('learned'); box.textContent = ''; if (params.dispatch === 'simple') { box.append(el('p', 'Nothing: the simple rule does not learn.')); return; }
     if (m.n > 4) box.append(el('p', 'Courier arrival times: after ' + m.n + ' handovers the average error is ' + f0(m.model) + ' s, against ' + f0(m.raw) + ' s for the drive-time estimate alone.'));
-    const w = br.eta.w.slice(2), hi = w.indexOf(Math.max(...w)); if (m.n > 15) box.append(el('p', 'Slowest security check found so far: ' + gname(hi) + ', about ' + f0(w[hi]) + ' s per courier.'));
+    const w = br.eta.w.slice(2), hi = w.indexOf(Math.max(...w)); if (m.n > 15) box.append(el('p', 'Slowest handover so far: ' + gname(hi) + ', about ' + f0(w[hi]) + ' s per courier for the check and drop-off.'));
     box.append(el('p', 'Forecast for the next 10 minutes: about ' + f0(br.forecast.next(10) * 10) + ' couriers arriving.')); box.append(el('p', s.improvements + ' of ' + s.replans + ' re-planning attempts found a better plan. ' + s.gateChanged + ' of ' + s.decisions + ' orders were sent to a different gate than navigation would use.'));
   }
   function panel(all) { $('clock').textContent = time(sim.t); score(); feed(); if (!pinned || all) why(); learned(); if (sim.finished) { $('play').textContent = 'Play again'; } }
