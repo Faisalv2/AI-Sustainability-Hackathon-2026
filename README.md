@@ -1,5 +1,7 @@
 # Campus Handover
 
+<img src="assets/nebulium-logo.png" alt="Nebulium logo" width="96">
+
 An interactive simulation of coordinated food delivery for campuses with restricted access, using Qatar University as the pilot case. Built by team Nebulium for the AI Sustainability Hackathon 2026, Sustainable Mobility track.
 
 It runs two versions of the same lunch hour side by side:
@@ -25,11 +27,11 @@ node tools/build_results.js          # refresh the Results page from docs/result
 
 ## A three-minute demo
 
-1. **Start on Typical 4.** Point at the orange cars on the left map. There are none on the right.
-2. **Read "Why this gate?"** It compares every gate for the latest order: courier distance, added scooter distance, arrival time and total cost. Click any line in Decisions to follow that order on the map.
-3. **Click Gate 1 to close it.** Couriers already on the way are redirected, and the decision list shows the new plans.
+1. **Start on Typical.** Point at the orange cars on the left map. There are none on the right.
+2. **Open "Compare the gates"** under Latest decision. It compares the gates for the latest order: courier distance, added scooter distance, arrival time and total cost. Click any line in the Decision log to follow that order on the map.
+3. **Click Gate 1 to close it.** Couriers already on the way are redirected, and the Decision log shows the new plans.
 4. **Press Skip to the end.** The final figure appears once both systems have delivered every order.
-5. **Switch the dispatcher to Simple rule** and skip to the end again. This shows what the optimiser adds beyond just using scooters.
+5. **Open Adjust settings, choose Simple rule** and skip to the end again. This shows what the optimiser adds beyond just using scooters.
 6. **Open Results** and show the chart of how many people drive. It is the assumption judges should question.
 
 ## What is in the folder
@@ -38,7 +40,7 @@ node tools/build_results.js          # refresh the Results page from docs/result
 |---|---|
 | `src/engine.js` | Roads, traffic, demand, vehicles, gates, fuel and both worlds. All assumptions are at the top |
 | `src/dispatcher.js` | Gate and scooter choice, re-planning, the learned arrival model, the forecast |
-| `src/map.js`, `src/ui.js`, `src/pages.js` | Drawing, controls, Results and How it works pages |
+| `src/map.js`, `src/icons.js`, `src/ui.js`, `src/pages.js` | Drawing, vehicle icons, controls, Results and How it works pages |
 | `data/campus.js` | Road graph, gates and buildings, made by `tools/build_campus.py` from map data |
 | `docs/results/` | Raw output of every experiment run |
 | `tests/` | Checks on fairness, order counts, capacity, access rules and CO2 arithmetic |

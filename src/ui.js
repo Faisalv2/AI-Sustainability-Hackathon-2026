@@ -19,10 +19,14 @@
 
   function setParam(k, v) { params[k] = v; sim.set(k, v); }
   function build() {
-    PRESETS.forEach(([name, n]) => { const b = el('button', name + ' ' + n); b.dataset.n = n; b.onclick = () => { Object.assign(params, fleet(n)); restart(); }; $('presets').append(b); });
+    PRESETS.forEach(([name, n]) => { const b = el('button', name + ', ' + n); b.dataset.n = n; b.onclick = () => { Object.assign(params, fleet(n)); restart(); }; $('presets').append(b); });
     SLIDERS.forEach(([k, label, min, max, step, fmt]) => { const d = el('div', null, 'ctl'), l = el('label'), o = el('output'), i = el('input'); i.type = 'range'; i.min = min; i.max = max; i.step = step; i.id = 's-' + k; l.htmlFor = i.id; l.append(el('span', label), o); i.oninput = () => { setParam(k, +i.value); o.textContent = fmt ? fmt(+i.value) : i.value; syncControls(); }; d.append(l, i); $('sliders').append(d); outs[k] = { i, o, fmt }; });
     for (const [id, key] of [['dispatch', 'dispatch'], ['power', 'scooterPower']]) $(id).querySelectorAll('button').forEach(b => { b.onclick = () => { params[key] = b.dataset.v; restart(); }; });
     C.gates.forEach(g => { const l = el('label'), i = el('input'); i.type = 'checkbox'; i.id = 'g-' + g.id; i.onchange = () => toggleGate(g.id); l.append(i, el('span', g.name)); $('gates').append(l); });
+    for (const [k, t] of [['courier', 'Outside courier'], ['student', "Recipient's car"], ['walker', 'On foot or shuttle'], ['scooter', 'Campus scooter and its load']]) { const s = el('span', t); s.prepend(Icons.element(k, 32)); $('legend').append(s); }
+    const gl = el('span', 'Waiting at the gate (click to close it)'); gl.prepend(el('span', '3', 'gate')); $('legend').append(gl);
+    $('adjust').onclick = () => { const s = $('settings'); s.hidden = !s.hidden; $('adjust').setAttribute('aria-expanded', !s.hidden); };
+    $('codes').onchange = ev => { mapA.codes = mapB.codes = ev.target.checked; };
     $('play').onclick = () => { if (sim.finished) restart(); else { playing = !playing; $('play').textContent = playing ? 'Pause' : 'Play'; } };
     $('reset').onclick = restart; $('finish').onclick = finish;
     document.querySelectorAll('.tabs button').forEach(b => { b.onclick = () => { document.querySelectorAll('.tabs button').forEach(x => x.setAttribute('aria-selected', x === b)); ['live', 'results', 'method'].forEach(t => { $(t).hidden = t !== b.dataset.tab; }); }; });
@@ -35,7 +39,7 @@
     C.gates.forEach(g => { $('g-' + g.id).checked = !params.closed.includes(g.id); });
   }
   function restart() {
-    sim = new Engine.Simulation({ ...params }); for (let i = 0; i < 480; i++) sim.step();   /* the first orders are still being cooked, so start eight minutes in */
+    sim = new Engine.Simulation({ ...params }); for (let i = 0; i < 1200; i++) sim.step();   /* the first orders are still being cooked, so start twenty minutes in */
     playing = true; pinned = false; focusId = null; shown = 0; $('play').textContent = 'Pause'; $('feed').textContent = ''; mapA.stamp = mapB.stamp = null; syncControls(); panel(true);
   }
   function finish() { const b = $('finish'); b.textContent = 'Working...'; b.disabled = true; const go = () => { const t0 = performance.now(); while (!sim.finished && performance.now() - t0 < 60) for (let i = 0; i < 20 && !sim.finished; i++) sim.step(); if (sim.finished) { b.textContent = 'Skip to the end'; b.disabled = false; } else setTimeout(go); }; go(); }
@@ -45,23 +49,26 @@
 
   function score() {
     const a = sim.a.summary(), b = sim.b.summary(), max = Math.max(a.co2, b.co2, 0.001), box = $('co2bars'); box.textContent = '';
-    for (const [n, r] of [['Today', a], ['Coordinated', b]]) { const d = el('div', null, 'bar'), t = el('div', null, 'track'); for (const [k, v, lab] of [['courier', r.co2Courier, 'External couriers'], ['student', r.co2Student, "Recipients' cars"], ['scooter', r.co2Scooter, 'Campus scooters']]) { if (v / max < 0.004) continue; const i = el('i', null, k); i.style.width = 100 * v / max + '%'; i.title = lab + ': ' + f1(v) + ' kg CO2'; t.append(i); } d.append(el('span', n), t, el('b', f1(r.co2) + ' kg')); box.append(d); }
-    const h = $('headline'), cut = 1 - b.co2 / Math.max(a.co2, 1e-9); h.textContent = ''; if (a.done + b.done > 20) h.append(el('strong', Math.abs(Math.round(cut * 100)) + '% ' + (cut >= 0 ? 'less CO2' : 'more CO2')), sim.finished ? 'Final: both systems delivered the same ' + a.placed + ' orders.' : 'Running total. The fair final figure comes when every order is delivered.');
-    const rows = [
-      ['Vehicle distance, km', a.km, b.km, f0, -1], ["Recipients' car trips", a.carTrips, b.carTrips, f0, -1], ['Campus scooter distance, km', a.kmScooter, b.kmScooter, f0, -1], ['Courier distance, km', a.kmCourier, b.kmCourier, f0, -1],
-      ['Courier wait at gate, min', a.gateWait, b.gateWait, f1, -1], ["Recipient's own time, min", a.recipient, b.recipient, f1, -1, 1], ['Order to hand, min', a.delivery, b.delivery, f1, -1, 1], ['Orders delivered', a.done, b.done, f0, 0], ['Orders in progress', a.pending, b.pending, f0, 0], ['Scooter time in use', a.utilisation, b.utilisation, pct, 0], ['Orders per scooter round', a.perTour, b.perTour, f1, 1]];
+    for (const [n, r, col] of [['Today', a, '--courier'], ['Coordinated', b, '--teal']]) { const d = el('div', null, 'bar'), t = el('div', null, 'track'), i = el('i'); i.style.width = 100 * r.co2 / max + '%'; i.style.background = 'var(' + col + ')'; t.append(i); d.append(el('span', n), t, el('b', f0(r.co2) + ' kg')); box.append(d); }
+    const h = $('headline'), cut = Math.round(100 * (1 - b.co2 / Math.max(a.co2, 1e-9))); h.textContent = ''; h.append(el('strong', Math.abs(cut) + '%', cut < 0 ? 'more-co2' : ''), el('b', cut >= 0 ? 'less CO2' : 'more CO2'), sim.finished ? 'Final, after all ' + a.placed + ' orders. Simulated demand.' : 'Running total. Simulated demand.');
+    const k = $('kpis'); k.textContent = '';
+    for (const [n, x, y, unit] of [["Recipients' car trips", f0(a.carTrips), f0(b.carTrips), ''], ["Recipient's own time", a.done && f0(a.recipient), b.done && f0(b.recipient), 'min'], ['Courier wait at gate', f1(a.gateWait), f1(b.gateWait), 'min'], ['Order to hand', a.done && f0(a.delivery), b.done && f0(b.delivery), 'min']]) {
+      const d = el('div', null, 'kpi'), v = el('div'); if (x === 0 || y === 0) v.append(el('small', 'none delivered yet')); else v.append(el('span', x, 'a'), el('span', 'to', 'to'), el('span', y, 'b'), el('small', unit ? ' ' + unit : '')); d.append(el('span', n), v); k.append(d); }
+    const kg = v => f1(v), rows = [
+      ['CO2 from couriers, kg', a.co2Courier, b.co2Courier, kg, -1], ["CO2 from recipients' cars, kg", a.co2Student, b.co2Student, kg, -1], ['CO2 from campus scooters, kg', a.co2Scooter, b.co2Scooter, kg, -1], ['Fuel, litres', a.fuel, b.fuel, f1, -1],
+      ['All vehicle distance, km', a.km, b.km, f0, -1], ['Courier distance, km', a.kmCourier, b.kmCourier, f0, -1], ['Campus scooter distance, km', a.kmScooter, b.kmScooter, f0, -1],
+      ['Orders delivered', a.done, b.done, f0, 0], ['Orders in progress', a.pending, b.pending, f0, 0], ['Scooter time in use', a.utilisation, b.utilisation, pct, 0], ['Orders per scooter round', a.perTour, b.perTour, f1, 1]];
     const tb = $('table').tBodies[0]; tb.textContent = '';
-    for (const [n, x, y, f, dir, need] of rows) { if (need && (!a.done || !b.done)) { const tr = el('tr'); [n, a.done ? f(x) : 'none yet', b.done ? f(y) : 'none yet', ''].forEach(v => tr.append(el('td', v))); tb.append(tr); continue; } const tr = el('tr'), d = y - x, c = el('td', f === pct ? (d >= 0 ? '+' : '-') + Math.round(Math.abs(d) * 100) + ' pts' : f(x) === f(y) ? 'same' : (d >= 0 ? '+' : '-') + f(Math.abs(d))); if (dir && f(x) !== f(y)) c.className = d * dir > 0 ? 'better' : 'worse'; tr.append(el('td', n), el('td', f(x)), el('td', f(y)), c); tb.append(tr); }
-    $('capA').textContent = a.pending + ' orders in progress'; $('capB').textContent = b.pending + ' orders in progress';
+    for (const [n, x, y, f, dir] of rows) { const tr = el('tr'), d = y - x, c = el('td', f === pct ? (d >= 0 ? '+' : '-') + Math.round(Math.abs(d) * 100) + ' pts' : f(x) === f(y) ? 'same' : (d >= 0 ? '+' : '-') + f(Math.abs(d))); if (dir && f(x) !== f(y)) c.className = d * dir > 0 ? 'better' : 'worse'; tr.append(el('td', n), el('td', f(x)), el('td', f(y)), c); tb.append(tr); }
   }
 
   const job = id => sim.b.jobs.find(j => j.o.id === id && j.state !== 'done');
   function why() {
-    const ev = [...sim.b.brain.events].reverse(), e = pinned ? ev.find(x => x.order === focusId && x.options) : ev.find(x => x.options), w = $('why'); w.textContent = ''; if (!e) { w.append(el('p', 'Waiting for the first courier to approach campus.')); return; }
+    const ev = [...sim.b.brain.events].reverse(), e = pinned ? ev.find(x => x.order === focusId && x.options) : ev.find(x => x.options), w = $('why'), head = $('latest'); w.textContent = ''; if (!e) { head.textContent = 'Waiting for the first courier to approach campus.'; return; }
     focusId = e.order; const best = e.options[0], us = e.options.find(o => o.gate === e.usual);
-    w.append(el('p', e.brand + ' order ' + e.order + ' for ' + bname(e.b)));
+    head.textContent = e.brand + ' order for ' + bname(e.b) + ': ' + gname(e.gate) + (e.gate !== e.usual ? ' instead of ' + gname(e.usual) : '') + ', scooter ' + e.scooter + (e.with ? ' with ' + e.with + (e.with > 1 ? ' other orders.' : ' other order.') : '.');
     if (!e.options.length) { w.append(el('p', 'Simple rule: ' + gname(e.gate) + ' because it is on the navigation route, then the scooter with the shortest list, ' + e.scooter + '. No alternatives were compared.')); return; }
-    let s = 'Sent to ' + gname(e.gate) + ', scooter ' + e.scooter + (e.joined ? ', added to a round already under way' : ', new round') + '. ';
+    let s = '';
     if (e.gate !== e.usual && us) { const dk = us.courierKm - best.courierKm, sk = us.scooterKm - best.scooterKm, dt = us.eta - best.eta, bits = []; if (Math.abs(dk) >= .1) bits.push(f1(Math.abs(dk)) + ' km ' + (dk > 0 ? 'less' : 'more') + ' for the courier'); if (Math.abs(sk) >= .1) bits.push(f1(Math.abs(sk)) + ' km ' + (sk > 0 ? 'less' : 'more') + ' for the scooter'); if (Math.abs(dt) >= .5) bits.push(f1(Math.abs(dt)) + ' min ' + (dt > 0 ? 'sooner' : 'later')); s += 'Navigation would have used ' + gname(e.usual) + '. This choice is ' + (bits.join(', ') || 'slightly cheaper overall') + '.'; }
     else s += 'The usual gate was also the best one this time.';
     w.append(el('p', s)); const t = el('table'), hd = el('tr'); ['Gate', 'Courier km', 'Added scooter km', 'Arrives in', 'Cost'].forEach(x => hd.append(el('th', x))); t.append(hd);

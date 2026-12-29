@@ -5,11 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Campus Handover: delivery coordination for Qatar University</title>
 <meta name="claude:search" content="Interactive simulation comparing two ways of delivering food orders on a university campus: couriers waiting at gates, and couriers handing over to campus scooters through a dispatcher. Two live maps run side by side with sliders for demand, traffic and fleet size, plus results and method pages.">
+<link rel="icon" href="assets/nebulium-logo.png">
 <link rel="stylesheet" href="src/style.css">
 </head>
 <body>
 <header class="top">
-  <div class="brand"><strong>Campus Handover</strong><span>Qatar University pilot, by Nebulium</span></div>
+  <div class="brand"><img src="assets/nebulium-logo.png" alt="Nebulium logo" width="44" height="44"><div><strong>Campus Handover</strong><span>by Nebulium, Qatar University pilot</span></div></div>
   <nav class="tabs" role="tablist">
     <button role="tab" data-tab="live" aria-selected="true">Live simulation</button>
     <button role="tab" data-tab="results" aria-selected="false">Results</button>
@@ -18,46 +19,44 @@
   <div class="transport">
     <span class="clock" id="clock">11:30</span>
     <button id="play" class="primary">Pause</button>
-    <label class="speed">Speed <select id="speed"><option value="10">10x</option><option value="30" selected>30x</option><option value="60">60x</option><option value="180">180x</option></select></label>
+    <select id="speed" aria-label="Speed"><option value="10">10x</option><option value="30" selected>30x</option><option value="60">60x</option><option value="180">180x</option></select>
     <button id="finish">Skip to the end</button>
     <button id="reset">Restart</button>
   </div>
 </header>
 
 <main id="live" class="live">
-  <aside class="controls" aria-label="Simulation settings">
-    <h2>Demand</h2>
-    <div class="presets" id="presets"></div>
+  <div class="scenario">
+    <span>Orders per minute</span><div class="presets" id="presets"></div>
+    <button id="adjust" class="toggle" aria-expanded="false" aria-controls="settings">Adjust settings</button>
+  </div>
+  <section class="settings" id="settings" aria-label="Simulation settings" hidden>
     <div id="sliders"></div>
-    <h2>Dispatcher</h2>
-    <div class="seg" id="dispatch"><button data-v="optimiser">Optimiser</button><button data-v="simple">Simple rule</button></div>
-    <div class="seg" id="power"><button data-v="petrol">Petrol scooters</button><button data-v="electric">Electric</button></div>
-    <h2>Gates</h2>
-    <div id="gates" class="gates"></div>
-    <p class="hint">Gates can also be closed by clicking them on a map.</p>
-  </aside>
-
-  <section class="maps" aria-label="Side by side maps">
-    <figure><figcaption><b>Today</b><span id="capA"></span></figcaption><canvas id="mapA"></canvas></figure>
-    <figure><figcaption><b>Coordinated</b><span id="capB"></span></figcaption><canvas id="mapB"></canvas></figure>
-    <div class="legend">
-      <span><i class="dot courier"></i>External courier</span><span><i class="dot student"></i>Recipient's car</span><span><i class="dot walker"></i>Recipient on foot or shuttle</span><span><i class="dot scooter"></i>Campus scooter</span><span><i class="road"></i>Darker road = slower traffic</span>
+    <div class="side">
+      <div class="seg" id="dispatch"><button data-v="optimiser">Optimiser</button><button data-v="simple">Simple rule</button></div>
+      <div class="seg" id="power"><button data-v="petrol">Petrol scooters</button><button data-v="electric">Electric</button></div>
+      <label class="check"><input type="checkbox" id="codes"> <span>Show building codes</span></label>
     </div>
+    <div id="gates" class="gates"></div>
   </section>
 
-  <section class="score" aria-label="Comparison">
-    <div class="co2"><h2>CO2 so far, same orders in both</h2><div id="co2bars"></div><p id="headline" class="headline"></p></div>
-    <table id="table"><thead><tr><th>Measure</th><th>Today</th><th>Coordinated</th><th>Change</th></tr></thead><tbody></tbody></table>
-  </section>
+  <figure class="today"><figcaption><b>Today</b><span>Couriers wait, people come to the gate</span></figcaption><canvas id="mapA"></canvas></figure>
+  <figure class="coord"><figcaption><b>Coordinated</b><span>Scooters bring orders to the door</span></figcaption><canvas id="mapB"></canvas></figure>
 
-  <aside class="brain" aria-label="Decisions">
-    <h2>Why this gate?</h2>
-    <div id="why" class="why"></div>
-    <h2>Decisions</h2>
-    <ol id="feed" class="feed"></ol>
-    <h2>What it has learned</h2>
-    <div id="learned" class="learned"></div>
+  <aside class="impact" aria-label="Impact so far">
+    <p id="headline" class="headline"></p>
+    <div id="co2bars"></div>
+    <div id="kpis" class="kpis"></div>
+    <div class="latest"><h2>Latest decision</h2><p id="latest"></p><details id="whybox"><summary>Compare the gates</summary><div id="why" class="why"></div></details></div>
   </aside>
+
+  <div class="legend" id="legend"></div>
+
+  <div class="more">
+    <details><summary>All measures</summary><table id="table"><thead><tr><th>Measure</th><th>Today</th><th>Coordinated</th><th>Change</th></tr></thead><tbody></tbody></table></details>
+    <details><summary>Decision log</summary><ol id="feed" class="feed"></ol></details>
+    <details><summary>What the system has learned</summary><div id="learned" class="learned"></div></details>
+  </div>
 </main>
 
 <main id="results" class="page" hidden></main>
@@ -68,6 +67,7 @@
 <script src="data/results.js"></script>
 <script src="src/dispatcher.js"></script>
 <script src="src/engine.js"></script>
+<script src="src/icons.js"></script>
 <script src="src/map.js"></script>
 <script src="src/pages.js"></script>
 <script src="src/ui.js"></script>

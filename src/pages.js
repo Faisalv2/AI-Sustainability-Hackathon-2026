@@ -1,11 +1,11 @@
 /* The Results and How it works pages. Results come from data/results.js, produced by tools/experiment.js. */
 var Pages = (function () {
   'use strict';
-  const SYS = { now: '#8a9490', rule: '#7fc4b3', opt: '#0b5c4d' }, f0 = v => Math.round(v).toLocaleString('en'), f1 = v => v.toFixed(1);
+  const SYS = { now: '#a81a42', rule: '#7dbcb6', opt: '#036260' }, f0 = v => Math.round(v).toLocaleString('en'), f1 = v => v.toFixed(1);
   const key = items => '<div class="key">' + items.map(([c, t]) => '<span><i style="background:' + c + '"></i>' + t + '</span>').join('') + '</div>';
   function bars(R) {
     const rates = [...new Set(R.map(r => r.p.ordersPerMin))], W = 900, H = 270, x0 = 40, gw = (W - x0) / rates.length, max = 1.2, y = v => 230 - v / max * 200; let s = '';
-    [0, .4, .8, 1.2].forEach(v => { s += '<line x1="' + x0 + '" x2="' + W + '" y1="' + y(v) + '" y2="' + y(v) + '" stroke="#dde3e1"/><text x="0" y="' + (y(v) + 4) + '">' + v.toFixed(1) + '</text>'; });
+    [0, .4, .8, 1.2].forEach(v => { s += '<line x1="' + x0 + '" x2="' + W + '" y1="' + y(v) + '" y2="' + y(v) + '" stroke="#e2dcdd"/><text x="0" y="' + (y(v) + 4) + '">' + v.toFixed(1) + '</text>'; });
     rates.forEach((n, i) => { const o = R.find(r => r.p.ordersPerMin === n && r.p.dispatch === 'optimiser'), q = R.find(r => r.p.ordersPerMin === n && r.p.dispatch === 'simple'), cx = x0 + gw * i + gw / 2;
       [[o.a.co2 / o.orders, SYS.now, 'Today'], [q.b.co2 / q.orders, SYS.rule, 'Scooters, simple rule'], [o.b.co2 / o.orders, SYS.opt, 'Scooters, optimiser']].forEach(([v, c, t], k) => { const x = cx - 63 + k * 43, h = 230 - y(v); s += '<path data-tip="' + t + ', ' + n + ' orders/min: ' + v.toFixed(2) + ' kg per order" d="M' + x + ' 230v' + -(h - 4) + 'q0-4 4-4h32q4 0 4 4v' + (h - 4) + 'z" fill="' + c + '"/><text class="v" x="' + (x + 20) + '" y="' + (y(v) - 6) + '" text-anchor="middle">' + v.toFixed(2) + '</text>'; });
       s += '<text x="' + cx + '" y="250" text-anchor="middle">' + n + ' orders/min</text><text x="' + cx + '" y="266" text-anchor="middle">' + o.p.scooters + ' scooters</text>'; });
@@ -13,9 +13,9 @@ var Pages = (function () {
   }
   function share(R) {
     const W = 900, x = c => 50 + c / .8 * 800, y = v => 210 - v / 70 * 180; let s = '';
-    [0, 20, 40, 60].forEach(v => { s += '<line x1="50" x2="' + W + '" y1="' + y(v) + '" y2="' + y(v) + '" stroke="' + (v ? '#dde3e1' : '#8a9490') + '"/><text x="0" y="' + (y(v) + 4) + '">' + v + '%</text>'; });
-    s += '<path d="M' + R.map(r => x(r.p.carShare) + ' ' + y(r.hi)).join('L') + 'L' + [...R].reverse().map(r => x(r.p.carShare) + ' ' + y(r.lo)).join('L') + 'z" fill="#0b5c4d" opacity=".14"/><path d="M' + R.map(r => x(r.p.carShare) + ' ' + y(r.cut)).join('L') + '" fill="none" stroke="#0b5c4d" stroke-width="2"/>';
-    R.forEach(r => { s += '<circle cx="' + x(r.p.carShare) + '" cy="' + y(r.cut) + '" r="5" fill="#0b5c4d" stroke="#fff" stroke-width="2" data-tip="' + f0(r.p.carShare * 100) + '% drive: ' + f0(r.cut) + '% less CO2 (range ' + f0(r.lo) + ' to ' + f0(r.hi) + '%)"/><text class="v" x="' + x(r.p.carShare) + '" y="' + (y(r.hi) - 10) + '" text-anchor="middle">' + f0(r.cut) + '%</text><text x="' + x(r.p.carShare) + '" y="245" text-anchor="middle">' + f0(r.p.carShare * 100) + '%</text>'; });
+    [0, 20, 40, 60].forEach(v => { s += '<line x1="50" x2="' + W + '" y1="' + y(v) + '" y2="' + y(v) + '" stroke="' + (v ? '#e2dcdd' : '#8d8788') + '"/><text x="0" y="' + (y(v) + 4) + '">' + v + '%</text>'; });
+    s += '<path d="M' + R.map(r => x(r.p.carShare) + ' ' + y(r.hi)).join('L') + 'L' + [...R].reverse().map(r => x(r.p.carShare) + ' ' + y(r.lo)).join('L') + 'z" fill="#036260" opacity=".14"/><path d="M' + R.map(r => x(r.p.carShare) + ' ' + y(r.cut)).join('L') + '" fill="none" stroke="#036260" stroke-width="2"/>';
+    R.forEach(r => { s += '<circle cx="' + x(r.p.carShare) + '" cy="' + y(r.cut) + '" r="5" fill="#036260" stroke="#fff" stroke-width="2" data-tip="' + f0(r.p.carShare * 100) + '% drive: ' + f0(r.cut) + '% less CO2 (range ' + f0(r.lo) + ' to ' + f0(r.hi) + '%)"/><text class="v" x="' + x(r.p.carShare) + '" y="' + (y(r.hi) - 10) + '" text-anchor="middle">' + f0(r.cut) + '%</text><text x="' + x(r.p.carShare) + '" y="245" text-anchor="middle">' + f0(r.p.carShare * 100) + '%</text>'; });
     return '<svg viewBox="0 0 ' + W + ' 268" role="img" aria-label="CO2 saving by share of recipients who drive">' + s + '<text x="450" y="264" text-anchor="middle">Share of far recipients who drive to the gate</text></svg>';
   }
   const table = (head, rows, cls) => '<table class="' + (cls || '') + '"><thead><tr>' + head.map(h => '<th>' + h + '</th>').join('') + '</tr></thead><tbody>' + rows.map(r => '<tr>' + r.map(c => '<td>' + c + '</td>').join('') + '</tr>').join('') + '</tbody></table>';
